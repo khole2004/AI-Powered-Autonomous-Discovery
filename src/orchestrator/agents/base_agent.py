@@ -71,7 +71,9 @@ class BaseAgent(ABC):
                 errors = list(state.get("errors") or [])
                 errors.append(f"{self.name} timed out after {self.config.step_timeout_s}s")
                 updated = dict(state)
-                updated.update({"status": "error", "errors": errors, "last_event_id": event.event_id})
+                updated.update(
+                    {"status": "error", "errors": errors, "last_event_id": event.event_id}
+                )
                 raise AgentTimeoutError(errors[-1]) from exc
 
         duration = time.perf_counter() - start

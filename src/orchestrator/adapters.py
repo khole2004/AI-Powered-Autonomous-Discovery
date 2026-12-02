@@ -189,7 +189,11 @@ def map_module4_report_to_critic_report(
 
     ci_block = first.get("confidence_interval") or {}
     ci_95: tuple[float, float] | None = None
-    if isinstance(ci_block, dict) and ci_block.get("low") is not None and ci_block.get("high") is not None:
+    if (
+        isinstance(ci_block, dict)
+        and ci_block.get("low") is not None
+        and ci_block.get("high") is not None
+    ):
         ci_95 = (float(ci_block["low"]), float(ci_block["high"]))
 
     eff_block = first.get("effect_size") or {}

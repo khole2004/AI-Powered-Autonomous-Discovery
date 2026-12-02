@@ -84,7 +84,9 @@ class CodeExecutorAgent(BaseAgent):
             "code_job": job.model_dump(),
             "execution_result": exec_result.model_dump(),
             "errors": errors,
-            "current_step": "critic_review" if exec_result.status == "success" else "code_execution",
+            "current_step": (
+                "critic_review" if exec_result.status == "success" else "code_execution"
+            ),
         }
         meta = {
             "action": "run_code",
