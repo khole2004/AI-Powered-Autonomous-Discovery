@@ -218,3 +218,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project runtime artifacts & local state
+logs/
+outputs/
+.checkpoints/
+data/raw/
+data/processed/
