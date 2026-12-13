@@ -196,3 +196,151 @@ with col2:
         file_name="evaluation_report.json",
         mime="application/json"
     )
+
+    # ==========================================
+# MODULE 3 - EXECUTION RESULTS AND ML METRICS
+# ==========================================
+
+st.divider()
+st.header("Module 3 - Execution Results and ML Metrics")
+
+# Locate Module 3 outputs relative to this dashboard.
+# Folder structure:
+# New folder/
+#   AI-Powered-Autonomous-Discovery/module 5/
+#   Autonomous-scientific-agent/outputs/
+
+project_root = Path(__file__).resolve().parents[2]
+module3_outputs = (
+    project_root / "Autonomous-scientific-agent" / "outputs"
+)
+
+execution_file = module3_outputs / "execution_result.json"
+metrics_file = module3_outputs / "j-005" / "metrics.json"
+
+if execution_file.exists() and metrics_file.exists():
+
+    with open(execution_file, "r", encoding="utf-8") as file:
+        execution_result = json.load(file)
+
+    with open(metrics_file, "r", encoding="utf-8") as file:
+        ml_metrics = json.load(file)
+
+    # Execution overview
+    st.subheader("Execution Overview")
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    with col1:
+        st.metric("Job ID", execution_result.get("job_id", "Unknown"))
+
+    with col2:
+        st.metric("Execution Status", execution_result.get("status", "Unknown"))
+
+    with col3:
+        st.metric("Attempts", execution_result.get("attempts", 0))
+
+    with col4:
+        st.metric(
+            "Execution Time",
+            f"{execution_result.get('duration_s', 0):.2f} seconds"
+        )
+
+    st.write("Paper ID:", execution_result.get("paper_id", "Unknown"))
+    st.write("Hypothesis ID:", execution_result.get("hypothesis_id", "Unknown"))
+    st.write("Exit Code:", execution_result.get("exit_code", "Unknown"))
+
+    # ML metrics summary
+    st.subheader("Machine Learning Metrics")
+
+    metric_summary = ml_metrics.get("summary", {})
+
+    metric_names = ["accuracy", "precision", "recall", "f1_score"]
+
+    metric_columns = st.columns(4)
+
+    for column, metric_name in zip(metric_columns, metric_names):
+        metric_info = metric_summary.get(metric_name, {})
+
+        with column:
+            st.metric(
+                metric_name.replace("_", " ").title(),
+                f"{metric_info.get('mean', 0):.4f}",
+                f"Std: {metric_info.get('std', 0):.4f}"
+            )
+
+    # Results across seeds
+    st.subheader("Individual Experiment Runs")
+
+    runs = ml_metrics.get("runs", [])
+
+    if runs:
+        runs_dataframe = pd.DataFrame([
+            {
+                "Run ID": run.get("run_id"),
+                "Seed": run.get("seed"),
+                "Status": run.get("execution_status"),
+                "Accuracy": run.get("metrics", {}).get("accuracy"),
+                "Precision": run.get("metrics", {}).get("precision"),
+                "Recall": run.get("metrics", {}).get("recall"),
+                "F1 Score": run.get("metrics", {}).get("f1_score"),
+                "Sample Size": run.get("sample_size")
+            }
+            for run in runs
+        ])
+
+        st.dataframe(runs_dataframe, use_container_width=True)
+
+    # Metric comparison chart
+    st.subheader("Metric Performance Across Runs")
+
+    chart_data = pd.DataFrame({
+        metric_name: ml_metrics.get(metric_name, [])
+        for metric_name in metric_names
+    })
+
+    if not chart_data.empty:
+        st.line_chart(chart_data)
+
+    # Generated metric plots
+    st.subheader("Generated Metric Plots")
+
+    plot_names = [
+        "metrics_accuracy.png",
+        "metrics_precision.png",
+        "metrics_recall.png",
+        "metrics_f1_score.png"
+    ]
+
+    for plot_name in plot_names:
+        plot_path = module3_outputs / "j-005" / plot_name
+
+        if plot_path.exists():
+            st.image(str(plot_path), caption=plot_name, use_container_width=True)
+
+    # Download Module 3 reports
+    st.subheader("Download Module 3 Reports")
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.download_button(
+            "Download Execution Result",
+            data=json.dumps(execution_result, indent=4),
+            file_name="execution_result.json",
+            mime="application/json"
+        )
+
+    with col2:
+        st.download_button(
+            "Download ML Metrics",
+            data=json.dumps(ml_metrics, indent=4),
+            file_name="metrics.json",
+            mime="application/json"
+        )
+
+else:
+    st.warning(
+        "Module 3 output files were not found. "
+        "Please check the Module 3 output folder path."
+    )
