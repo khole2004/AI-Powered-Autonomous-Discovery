@@ -226,3 +226,12 @@ sample_pdfs/tables_requiring_ocr/
 sample_pdfs/extracted_text.txt
 sample_pdfs/extracted_tables.txt
 critic_out/
+# Sample papers and everything generated from them stay out of Git
+# (add a deliberately chosen fixture with `git add -f` if ever needed).
+sample_pdfs/
+# Default output folder of src/module4_orchestrator.py and parser JSON.
+module4_output/
+# Module 3 output copied in locally for integration runs (machine-specific
+# artifact paths). Anchored to the repo root on purpose: the committed test
+# copies live in tests/fixtures/module3_actual/outputs/ and must NOT be ignored.
+/outputs/

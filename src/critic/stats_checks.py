@@ -233,7 +233,15 @@ def check_p_value(test, statistic, reported_p, df=None, df2=None, tails=2,
 
     # Is the recomputed value compatible with what was written?
     if p_operator == "=":
-        tolerance = 0.5 * 10 ** -reported_decimals(reported_p)
+        decimals = reported_decimals(reported_p)
+        if reported_p in (0, 1):
+            # JSON keeps no trailing zeros: "p = 0.000" arrives as 0 and would
+            # look like a 1-decimal value, accepting anything up to 0.05.
+            # A p-value of exactly 0 or 1 must be rounded, but how far is
+            # unknown, so assume the usual 3 decimals (the stricter choice).
+            decimals = max(decimals, 3)
+            details["precision_assumed"] = True
+        tolerance = 0.5 * 10 ** -decimals
         consistent = abs(recomputed - reported_p) <= tolerance + 1e-12
         details["rounding_tolerance"] = tolerance
     elif p_operator in ("<", "<="):

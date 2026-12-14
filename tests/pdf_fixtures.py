@@ -188,3 +188,68 @@ def make_non_pdf(path):
     Path(path).write_text("Table 1: not really a PDF\n1 2 3\n4 5 6\n",
                           encoding="utf-8")
     return Path(path)
+
+
+# ---------------------------------------------------------------------------
+# Broken / unreadable PDFs (added for the hardened open checks)
+# ---------------------------------------------------------------------------
+
+def make_zero_byte_pdf(path):
+    """A file named .pdf with no content at all."""
+    Path(path).write_bytes(b"")
+    return Path(path)
+
+
+def make_corrupted_pdf(path):
+    """The first third of a real PDF: the header is fine, the rest is gone."""
+    full = Path(path).with_name("full_" + Path(path).name)
+    make_text_pdf(full, ["This file will be truncated."])
+    data = full.read_bytes()
+    full.unlink()
+    Path(path).write_bytes(data[: len(data) // 3])
+    return Path(path)
+
+
+def make_truncated_pdf(path):
+    """
+    The first half of a multi-page PDF, as left by an interrupted download.
+
+    Unlike `make_corrupted_pdf`, PyMuPDF still OPENS this file (after
+    repairing it) but finds 0 pages - so it reaches the "no pages" check
+    rather than failing at open time. The page objects are saved inside a
+    compressed object stream at the end of the file (as in many real papers,
+    including the sample paper), so cutting the file loses all of them.
+    """
+    full = Path(path).with_name("full_" + Path(path).name)
+    doc = pymupdf.open()
+    for _ in range(6):
+        page = doc.new_page()
+        page.insert_textbox(pymupdf.Rect(72, 72, 540, 400), LONG_PARAGRAPH,
+                            fontsize=11)
+    doc.save(str(full), garbage=3, deflate=True, use_objstms=1)
+    doc.close()
+    data = full.read_bytes()
+    full.unlink()
+    Path(path).write_bytes(data[: len(data) // 2])
+    return Path(path)
+
+
+def make_encrypted_pdf(path, password="secret"):
+    """A valid PDF that cannot be read without a password."""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 72), "Confidential text.", fontsize=11)
+    doc.save(str(path), encryption=pymupdf.PDF_ENCRYPT_AES_256,
+             user_pw=password, owner_pw=password + "-owner")
+    doc.close()
+    return Path(path)
+
+
+def make_blank_page_pdf(path, pages=1):
+    """Pages with no text and no graphics (e.g. a scan that failed)."""
+    doc = pymupdf.open()
+    for _ in range(pages):
+        doc.new_page()
+    doc.save(str(path))
+    doc.close()
+    return Path(path)

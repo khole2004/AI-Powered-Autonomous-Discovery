@@ -111,6 +111,31 @@ class TestCheckPValue(unittest.TestCase):
         # z = 2.576 really gives p = 0.01; reporting 0.20 hides it.
         self.assertEqual(sc.check_p_value("z", 2.576, 0.20)["status"], sc.FAIL)
 
+    def test_reported_zero_is_not_given_a_loose_tolerance(self):
+        # Regression: p = 0 (e.g. "0.000" after JSON) was treated as a
+        # 1-decimal value, so z = 2.0 (p = 0.0455) "matched" it.
+        for zero in (0, 0.0):
+            with self.subTest(reported=zero):
+                result = sc.check_p_value("z", 2.0, zero)
+                self.assertEqual(result["status"], sc.WARNING)
+                self.assertEqual(result["details"]["rounding_tolerance"], 0.0005)
+                self.assertTrue(result["details"]["precision_assumed"])
+        # A genuinely tiny p still matches a reported 0.
+        self.assertEqual(sc.check_p_value("z", 4.0, 0)["status"], sc.PASS)
+        # Reported 0 for a non-significant statistic changes the conclusion.
+        self.assertEqual(sc.check_p_value("z", 1.0, 0)["status"], sc.FAIL)
+
+    def test_reported_one_is_not_given_a_loose_tolerance(self):
+        # z = 0.05 gives p = 0.96: close to 1, but not "1" at 3 decimals.
+        result = sc.check_p_value("z", 0.05, 1)
+        self.assertEqual(result["status"], sc.WARNING)
+        self.assertEqual(sc.check_p_value("z", 0.0, 1)["status"], sc.PASS)
+
+    def test_ordinary_values_keep_their_own_precision(self):
+        result = sc.check_p_value("t", 2.0, 0.07, df=10)
+        self.assertEqual(result["details"]["rounding_tolerance"], 0.005)
+        self.assertNotIn("precision_assumed", result["details"])
+
     def test_less_than_operator(self):
         self.assertEqual(sc.check_p_value("z", 3.5, 0.001, p_operator="<")["status"],
                          sc.PASS)

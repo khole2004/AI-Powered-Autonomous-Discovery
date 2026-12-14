@@ -1,0 +1,486 @@
+{
+  "output_version": "module4-output-v0",
+  "orchestrator_version": "module4-orchestrator-v0",
+  "is_provisional": true,
+  "job_id": "job-sample-001",
+  "job_id_source": "provided",
+  "paper_id": "example_paper",
+  "paper_id_source": "pdf_file_name",
+  "generated_at": "2026-12-07T00:00:00+00:00",
+  "output_dir": "module4_output",
+  "inputs": {
+    "pdf_path": "example_paper.pdf",
+    "paper_id": null,
+    "execution_result_source": "execution_result.json",
+    "vlm_mode": "mock"
+  },
+  "overall_status": "completed",
+  "stages": {
+    "pdf_parsing": {
+      "status": "completed",
+      "message": "3 page(s), 84 words, 1 text table(s).",
+      "errors": [],
+      "log": []
+    },
+    "figure_extraction": {
+      "status": "completed",
+      "message": "1 embedded image placement(s), 1 figure crop(s), 2 table caption(s) triaged.",
+      "errors": [],
+      "log": []
+    },
+    "figure_analysis": {
+      "status": "completed",
+      "message": "1 of 1 figure crop(s) analysed (MOCK placeholder).",
+      "errors": [],
+      "log": []
+    },
+    "statistical_critic": {
+      "status": "completed",
+      "message": "Outcome 'reviewed', verdict 'no_issues_detected'.",
+      "errors": [],
+      "log": []
+    }
+  },
+  "document": {
+    "parser_version": "module4-pdf-parse-v0",
+    "generated_at": "2026-12-07T00:00:00+00:00",
+    "source_pdf": "example_paper.pdf",
+    "file_name": "example_paper.pdf",
+    "status": "ok",
+    "page_count": 3,
+    "metadata": {
+      "title": null,
+      "author": null,
+      "subject": null,
+      "keywords": null,
+      "creator": null,
+      "producer": null,
+      "creationDate": null,
+      "modDate": null,
+      "format": "PDF 1.7"
+    },
+    "pages": [
+      {
+        "page_number": 1,
+        "text": "This is ordinary body text describing the experiment in\ndetail. It is deliberately long so that the extractor treats\nit as a paragraph of prose rather than a short label\ninside a figure.\nFigure 1: A vector bar chart.\nFigure 1 shows that the middle bar is tallest, which is\nthe result we expected from the synthetic data used in\nthis test document here.\n",
+        "char_count": 353,
+        "word_count": 64,
+        "has_text": true
+      },
+      {
+        "page_number": 2,
+        "text": "Table 1: Synthetic results.\nModel\nAccuracy\nF1\nBaseline\n0.82\n0.79\nProposed\n0.91\n87.9%\n",
+        "char_count": 85,
+        "word_count": 13,
+        "has_text": true
+      },
+      {
+        "page_number": 3,
+        "text": "Table 1: Results as a scanned image.\n",
+        "char_count": 37,
+        "word_count": 7,
+        "has_text": true
+      }
+    ],
+    "pages_without_text": [],
+    "tables": [
+      {
+        "page_number": 2,
+        "table_index": 0,
+        "bbox": [
+          72.0,
+          100.0,
+          432.0,
+          160.0
+        ],
+        "row_count": 3,
+        "col_count": 3,
+        "rows": [
+          [
+            "Model",
+            "Accuracy",
+            "F1"
+          ],
+          [
+            "Baseline",
+            "0.82",
+            "0.79"
+          ],
+          [
+            "Proposed",
+            "0.91",
+            "87.9%"
+          ]
+        ]
+      }
+    ],
+    "table_extraction": "completed",
+    "summary": {
+      "pages": 3,
+      "pages_with_text": 3,
+      "characters": 475,
+      "words": 84,
+      "text_tables": 1
+    },
+    "errors": []
+  },
+  "figures": {
+    "embedded_images": [
+      {
+        "page_number": 3,
+        "placement_index": 1,
+        "file_name": "page03_img01.png",
+        "file_path": "figures/embedded/page03_img01.png",
+        "width": 400,
+        "height": 200,
+        "format": "png",
+        "colorspace": "ICCBased(RGB,Artifex Software sRGB ICC Profile)",
+        "bits_per_component": 8,
+        "size_bytes": 757,
+        "bbox": [
+          86.0,
+          100.0,
+          286.0,
+          200.0
+        ],
+        "duplicate_of": null,
+        "classification": "standalone_image",
+        "fragment_of": null,
+        "associated_figure": null,
+        "associated_caption": null
+      }
+    ],
+    "figure_regions": [
+      {
+        "page_number": 1,
+        "label": "Figure 1",
+        "figure_number": 1,
+        "kind": "figure",
+        "caption": "Figure 1: A vector bar chart.",
+        "file_name": "page01_figure1.png",
+        "file_path": "figures/regions/page01_figure1.png",
+        "bbox": [
+          84.0,
+          154.0,
+          276.0,
+          306.0
+        ],
+        "search_direction": "up",
+        "extraction_method": "region_crop",
+        "region_type": "figure_region",
+        "region_confidence": "detected"
+      }
+    ],
+    "tables": [
+      {
+        "page_number": 2,
+        "label": "Table 1",
+        "table_number": 1,
+        "caption": "Table 1: Synthetic results.",
+        "status": "text_based",
+        "handled_by": "pdf_parser",
+        "bbox": [
+          72.0,
+          100.0,
+          432.0,
+          160.0
+        ],
+        "file_name": null,
+        "file_path": null
+      },
+      {
+        "page_number": 3,
+        "label": "Table 1",
+        "table_number": 1,
+        "caption": "Table 1: Results as a scanned image.",
+        "status": "image_based_requires_ocr",
+        "handled_by": "ocr_or_manual_review",
+        "bbox": [
+          86.0,
+          100.0,
+          286.0,
+          200.0
+        ],
+        "file_name": "page03_table1_requires_ocr.png",
+        "file_path": "tables_requiring_ocr/page03_table1_requires_ocr.png"
+      }
+    ],
+    "summary": {
+      "embedded_image_placements": 1,
+      "unique_embedded_images": 1,
+      "figure_captions": 1,
+      "figure_crops": 1,
+      "figures_not_located": 0,
+      "table_captions": 2,
+      "text_based_tables": 1,
+      "image_based_tables_requiring_ocr": 1,
+      "unresolved_tables": 0
+    }
+  },
+  "figure_analysis": {
+    "mode": "mock",
+    "is_mock": true,
+    "model": "llava",
+    "readiness": {
+      "mode": "mock",
+      "server_reachable": true,
+      "model_available": true,
+      "installed_models": [
+        "llava:latest"
+      ],
+      "message": "[MOCK] Mock mode (scenario 'ok'): no server is contacted and no AI model runs. Results are placeholders."
+    },
+    "results": [
+      {
+        "label": "Figure 1",
+        "page_number": 1,
+        "figure_file": "figures/regions/page01_figure1.png",
+        "caption": "Figure 1: A vector bar chart.",
+        "status": "ok",
+        "is_mock": true,
+        "source": "mock",
+        "model": "llava",
+        "disclaimer": "MOCK RESULT - generated by MockVLMClient without any AI model. It is a placeholder for testing the workflow and says nothing about the figure.",
+        "analysis": {
+          "figure_summary": "[MOCK] Placeholder for page01_figure1.png. No AI model analysed this image.",
+          "chart_type": "[MOCK] not analysed",
+          "x_axis": "[MOCK] not analysed",
+          "y_axis": "[MOCK] not analysed",
+          "trends_and_patterns": "[MOCK] not analysed",
+          "legend": "[MOCK] not analysed",
+          "important_observations": [
+            "[MOCK] placeholder observation"
+          ],
+          "limitations_or_uncertainty": "[MOCK] MOCK RESULT - generated by MockVLMClient without any AI model. It is a placeholder for testing the workflow and says nothing about the figure."
+        },
+        "missing_fields": [],
+        "raw_response": "{\"figure_summary\": \"[MOCK] Placeholder for page01_figure1.png. No AI model analysed this image.\", \"chart_type\": \"[MOCK] not analysed\", \"x_axis\": \"[MOCK] not analysed\", \"y_axis\": \"[MOCK] not analysed\", \"trends_and_patterns\": \"[MOCK] not analysed\", \"legend\": \"[MOCK] not analysed\", \"important_observations\": [\"[MOCK] placeholder observation\"], \"limitations_or_uncertainty\": \"[MOCK] MOCK RESULT - generated by MockVLMClient without any AI model. It is a placeholder for testing the workflow and says nothing about the figure.\"}",
+        "duration_seconds": 0.0,
+        "error": null
+      }
+    ]
+  },
+  "critic": {
+    "agent_version": "module4-critic-agent-v0",
+    "outcome": "reviewed",
+    "verdict": "no_issues_detected",
+    "message": "No problems were detected in any of the 2 result(s). This does not confirm that the result is correct or that the experiment was sound; it only means the checks that could run found no inconsistencies.",
+    "job_id": "job-sample-001",
+    "job_id_source": "provided",
+    "experiment_status": "completed",
+    "is_temporary_schema": true,
+    "source": "execution_result.json",
+    "generated_at": "2026-12-07T00:00:00+00:00",
+    "critic_report": {
+      "report_version": "module4-critic-report-v0",
+      "job_id": "job-sample-001",
+      "job_id_source": "provided",
+      "generated_at": "2026-12-07T00:00:00+00:00",
+      "schema_version": "module4-temporary-test-schema-v0",
+      "is_temporary_schema": true,
+      "settings": {
+        "alpha": 0.05,
+        "target_effect": 0.5,
+        "target_power": 0.8,
+        "min_sample": 30
+      },
+      "verdict": "no_issues_detected",
+      "explanation": "No problems were detected in any of the 2 result(s). This does not confirm that the result is correct or that the experiment was sound; it only means the checks that could run found no inconsistencies.",
+      "summary": {
+        "entries": 2,
+        "issues_found": 0,
+        "concerns": 0,
+        "no_issues_detected": 2,
+        "inconclusive": 0,
+        "checks": {
+          "pass": 9,
+          "warning": 0,
+          "fail": 0,
+          "skipped": 0
+        }
+      },
+      "entries": [
+        {
+          "target": "metric:accuracy",
+          "kind": "metric",
+          "name": "accuracy",
+          "test_name": null,
+          "p_value": null,
+          "confidence_interval": {
+            "estimate": 0.91,
+            "lower": 0.87,
+            "upper": 0.95,
+            "level": 0.95
+          },
+          "effect_size": null,
+          "unavailable_fields": [
+            "p_value",
+            "effect_size"
+          ],
+          "verdict": "no_issues_detected",
+          "explanation": "The checks that could run found no problems. This does not confirm that the result is correct or that the experiment was sound; it only means the checks that could run found no inconsistencies.",
+          "problems": [],
+          "concerns": [],
+          "not_checked": [],
+          "checks": [
+            {
+              "check": "value_ranges",
+              "target": "metric:accuracy",
+              "status": "pass",
+              "message": "All values are within valid ranges.",
+              "details": {}
+            },
+            {
+              "check": "confidence_interval",
+              "target": "metric:accuracy",
+              "status": "pass",
+              "message": "Estimate 0.91 lies inside [0.87, 0.95].",
+              "details": {
+                "value": 0.91,
+                "ci_lower": 0.87,
+                "ci_upper": 0.95,
+                "ci_level": 0.95
+              }
+            },
+            {
+              "check": "sample_size",
+              "target": "metric:accuracy",
+              "status": "pass",
+              "message": "n = 200 meets the threshold of 30.",
+              "details": {
+                "n": 200,
+                "min_sample": 30
+              }
+            }
+          ]
+        },
+        {
+          "target": "comparison:model_vs_baseline",
+          "kind": "comparison",
+          "name": "model_vs_baseline",
+          "test_name": "two_sample_t",
+          "p_value": {
+            "reported": 0.014,
+            "operator": "=",
+            "recomputed": 0.013704,
+            "consistency": "pass"
+          },
+          "confidence_interval": null,
+          "effect_size": {
+            "value": 0.4419,
+            "measure": "cohens_d",
+            "approximate": false,
+            "source": "derived from the t statistic and sample sizes"
+          },
+          "unavailable_fields": [
+            "confidence_interval"
+          ],
+          "verdict": "no_issues_detected",
+          "explanation": "The checks that could run found no problems. This does not confirm that the result is correct or that the experiment was sound; it only means the checks that could run found no inconsistencies.",
+          "problems": [],
+          "concerns": [],
+          "not_checked": [],
+          "checks": [
+            {
+              "check": "value_ranges",
+              "target": "comparison:model_vs_baseline",
+              "status": "pass",
+              "message": "All values are within valid ranges.",
+              "details": {}
+            },
+            {
+              "check": "p_value_consistency",
+              "target": "comparison:model_vs_baseline",
+              "status": "pass",
+              "message": "Reported p = 0.014 matches the recomputed p = 0.0137.",
+              "details": {
+                "test": "two_sample_t",
+                "statistic": 2.5,
+                "df": 126,
+                "df2": null,
+                "tails": 2,
+                "reported_p": 0.014,
+                "p_operator": "=",
+                "recomputed_p": 0.013704,
+                "alpha": 0.05,
+                "rounding_tolerance": 0.0005
+              }
+            },
+            {
+              "check": "degrees_of_freedom",
+              "target": "comparison:model_vs_baseline",
+              "status": "pass",
+              "message": "df = 126 is consistent with the sample sizes.",
+              "details": {
+                "test": "two_sample_t",
+                "df": 126,
+                "n_a": 64,
+                "n_b": 64,
+                "expected_min": 126,
+                "expected_max": 126
+              }
+            },
+            {
+              "check": "sample_size",
+              "target": "comparison:model_vs_baseline",
+              "status": "pass",
+              "message": "n_a = 64 meets the threshold of 30.",
+              "details": {
+                "n_a": 64,
+                "min_sample": 30
+              }
+            },
+            {
+              "check": "sample_size",
+              "target": "comparison:model_vs_baseline",
+              "status": "pass",
+              "message": "n_b = 64 meets the threshold of 30.",
+              "details": {
+                "n_b": 64,
+                "min_sample": 30
+              }
+            },
+            {
+              "check": "statistical_power",
+              "target": "comparison:model_vs_baseline",
+              "status": "pass",
+              "message": "Power to detect d = 0.5 is 80% (target 80%).",
+              "details": {
+                "design": "two_sample",
+                "n_a": 64,
+                "n_b": 64,
+                "alpha": 0.05,
+                "tails": 2,
+                "target_effect": 0.5,
+                "target_power": 0.8,
+                "power_at_target_effect": 0.8015,
+                "minimum_detectable_effect": 0.4991,
+                "required_n_per_group": 64
+              }
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "Input used the TEMPORARY test schema 'module4-temporary-test-schema-v0'. It is not Module 3's ExecutionResult, and no compatibility with Module 3 is implied.",
+        "Effect sizes are DERIVED from t statistics and sample sizes; they were not reported in the input.",
+        "Statistical power is computed for a target effect of d = 0.5 chosen in advance, not from the observed effect (post-hoc 'observed power' is not used).",
+        "Verdicts describe internal statistical consistency only; they do not establish whether the findings are true."
+      ]
+    },
+    "errors": [],
+    "notes": [],
+    "module3": null
+  },
+  "integration": {
+    "module3_input": "temporary test schema in use; Module 3 output is read by critic/module3_adapter.py when given",
+    "module5_handoff_file": "module5_handoff.json",
+    "module5_handoff_version": "module4-to-module5-v0"
+  },
+  "notes": [
+    "PROVISIONAL output format (module4-output-v0); field names may change once Module 3 and Module 5 contracts are final.",
+    "The statistical input uses Module 4's TEMPORARY test schema 'module4-temporary-test-schema-v0'. Module 3's ExecutionResult schema has not been confirmed, so no compatibility with it is claimed.",
+    "Figure analysis ran in MOCK mode: no AI model looked at the figures. Mock results are placeholders, labelled is_mock=true, and must not be used as findings.",
+    "Figure crops are best-effort regions (see region_confidence); image-based tables are flagged for OCR, not read."
+  ]
+}

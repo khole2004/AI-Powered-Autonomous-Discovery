@@ -1,0 +1,14 @@
+{
+  "job_id": "j-001",
+  "status": "success",
+  "stdout": "...",
+  "stderr": "",
+  "exit_code": 0,
+  "duration_s": 12.4,
+  "attempts": 2,
+  "metrics": {
+    "group_a": [0.81, 0.83, 0.82, 0.84, 0.80],
+    "group_b": [0.78, 0.79, 0.77, 0.78, 0.79]
+  },
+  "artifacts": ["outputs/j-001/plot.png", "outputs/j-001/metrics.json"]
+}

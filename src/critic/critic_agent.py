@@ -39,12 +39,19 @@ Design rules
   for "no issues".
 * The input is never modified.
 
-Input schema
-------------
-Still the TEMPORARY TEST SCHEMA `module4-temporary-test-schema-v0` from
-stats_checks.py (including its optional "status" / "error" fields). Module 3's
-ExecutionResult has not been received; no compatibility with it is claimed.
-Mock inputs for testing live in tests/fixtures/mock_execution_results/.
+Input formats
+-------------
+Two adapters, chosen from the input itself (see `_choose_adapter`):
+
+  * Module 4's TEMPORARY TEST SCHEMA (`"schema_version":
+    "module4-temporary-test-schema-v0"`) -> stats_checks.parse_execution_result.
+    Mock inputs live in tests/fixtures/mock_execution_results/.
+  * Module 3 output (execution_result.json, optionally with its
+    <job_id>/metrics.json passed as `metrics=`) -> module3_adapter.
+    Recognised by a verified Module 3 schema_version, or by a job_id plus
+    run records / metrics and NO schema_version.
+
+Anything else is invalid_input; nothing is guessed.
 
 Example
 -------
@@ -68,9 +75,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 try:                                    # normal use: `from critic import ...`
+    from critic import module3_adapter as m3
     from critic import report as rp
     from critic import stats_checks as sc
 except ImportError:                     # run directly: python src/critic/critic_agent.py
+    import module3_adapter as m3
     import report as rp
     import stats_checks as sc
 
@@ -91,7 +100,8 @@ OUTCOMES = (REVIEWED, EXPERIMENT_FAILED, INVALID_INPUT, INTERNAL_ERROR)
 
 RESULT_KEYS = ("agent_version", "outcome", "verdict", "message", "job_id",
                "job_id_source", "experiment_status", "is_temporary_schema",
-               "source", "generated_at", "critic_report", "errors", "notes")
+               "source", "generated_at", "critic_report", "errors", "notes",
+               "module3")
 
 
 # ---------------------------------------------------------------------------
@@ -128,12 +138,15 @@ class CriticAgent:
 
     # ----- public API -----------------------------------------------------
 
-    def review(self, execution_result, job_id=None, generated_at=None):
+    def review(self, execution_result, job_id=None, generated_at=None,
+               metrics=None):
         """
         Review one experiment result. NEVER raises for bad input.
 
-        `execution_result` is a dict in the temporary schema, or a path
-        (str / Path) to a JSON file containing one.
+        `execution_result` is a dict, or a path (str / Path) to a JSON file:
+        either the temporary test schema or Module 3 output. `metrics` is
+        Module 3's optional metrics.json (dict or path); it is only accepted
+        together with Module 3 output.
 
         Returns the AGENT RESULT dict (keys in RESULT_KEYS):
 
@@ -145,25 +158,34 @@ class CriticAgent:
             critic_report  the full report.py report, or None
             errors         list of {"stage", "type", "message", ...}
             notes          caveats about how the result was produced
-            ... plus job_id, job_id_source, experiment_status,
+                module3        everything Module 3 supplied (ids, runs, seeds,
+                           artifacts, ...) for Module 3 input, else None
+        ... plus job_id, job_id_source, experiment_status,
                 is_temporary_schema, source, generated_at, agent_version
         """
         if isinstance(execution_result, (str, Path)):
-            return self.review_file(execution_result, job_id, generated_at)
+            return self.review_file(execution_result, job_id, generated_at,
+                                    metrics=metrics)
         return self._review_data(execution_result, job_id, generated_at,
-                                 source=None)
+                                 source=None, metrics=metrics)
 
-    def review_file(self, path, job_id=None, generated_at=None):
+    def review_file(self, path, job_id=None, generated_at=None, metrics=None):
         """Review a JSON file. A missing or unreadable file -> invalid_input."""
         generated_at = generated_at or _now()
+        sources = [str(path)]
         try:
             data = sc.load_execution_result(path)
+            if isinstance(metrics, (str, Path)):
+                sources.append(str(metrics))
+                metrics = sc.load_execution_result(metrics)
         except (FileNotFoundError, sc.SchemaError) as error:
-            return _result(INVALID_INPUT, generated_at, source=str(path),
+            return _result(INVALID_INPUT, generated_at, source=" + ".join(sources),
                            job_id=job_id,
                            message=_invalid_message(error),
                            errors=[_error("input", error)])
-        return self._review_data(data, job_id, generated_at, source=str(path))
+        return self._review_data(data, job_id, generated_at,
+                                 source=" + ".join(sources), metrics=metrics,
+                                 artifact_base_dir=m3.default_artifact_base(path))
 
     def review_many(self, items, generated_at=None):
         """Review several inputs (dicts or paths). One result per input."""
@@ -171,30 +193,56 @@ class CriticAgent:
 
     # ----- the workflow ---------------------------------------------------
 
-    def _review_data(self, data, job_id, generated_at, source):
+    def _review_data(self, data, job_id, generated_at, source, metrics=None,
+                     artifact_base_dir=None):
         generated_at = generated_at or _now()
 
         # Step 1 - adapter: the only place the input schema is understood.
         try:
-            internal = sc.parse_execution_result(data)
-        except sc.SchemaError as error:
+            if isinstance(metrics, (str, Path)):     # dict input + metrics path
+                metrics = sc.load_execution_result(metrics)
+            if _choose_adapter(data) == "module3":
+                internal = m3.parse_module3_result(
+                    data, metrics, sources=[source] if source else None,
+                    artifact_base_dir=artifact_base_dir)
+            else:
+                if metrics is not None:
+                    raise sc.SchemaError("A metrics file can only be given "
+                                         "together with Module 3 output.")
+                internal = sc.parse_execution_result(data)
+        except (FileNotFoundError, sc.SchemaError) as error:
             return _result(INVALID_INPUT, generated_at, source=source,
                            job_id=job_id, message=_invalid_message(error),
                            errors=[_error("input", error)])
 
+        module3 = internal.get("module3")
+        notes = []
+        if module3 is not None:
+            # Module 3's own job_id is an identifier SUPPLIED with the input,
+            # so it is passed on explicitly (job_id_source "provided"). A
+            # caller-given job_id wins; a disagreement is noted, not hidden.
+            if job_id and module3["job_id"] and job_id != module3["job_id"]:
+                notes.append(f"The job_id given ({job_id!r}) differs from the "
+                             f"Module 3 job_id ({module3['job_id']!r}); the "
+                             "given one is used.")
+            job_id = job_id or module3["job_id"]
+
         common = {"source": source, "job_id": job_id,
                   "experiment_id": internal["experiment_id"],
                   "experiment_status": internal["status"],
-                  "is_temporary_schema": internal["is_temporary_schema"]}
+                  "is_temporary_schema": internal["is_temporary_schema"],
+                  "module3": module3}
 
         # Step 2 - a failed run's numbers are not reviewed.
         if internal["status"] == "failed":
-            return _failed_experiment_result(internal, generated_at, common)
+            return _failed_experiment_result(internal, generated_at, common, notes)
 
         # Steps 3-4 - statistics, then the report.
         stage = "checks"
         try:
             stats_report = sc.run_checks(internal, **self.settings)
+            if module3 is not None:          # adapter notes reach the report
+                stats_report["module3"] = module3
             stage = "report"
             critic_report = rp.build_critic_report(
                 stats_report, job_id=job_id, generated_at=generated_at)
@@ -207,7 +255,6 @@ class CriticAgent:
                          f"the experiment: {type(error).__name__}: {error}"),
                 errors=[_error(stage, error, include_traceback=True)])
 
-        notes = []
         if internal["status"] is None:
             notes.append("The experiment's status was not reported; the "
                          "results were reviewed as given.")
@@ -250,9 +297,28 @@ def _error(stage, error, include_traceback=False):
 
 
 def _invalid_message(error):
-    return (f"The input could not be read as a temporary-schema "
-            f"ExecutionResult, so nothing was reviewed and no verdict is "
-            f"given: {error}")
+    return (f"The input could not be read as an ExecutionResult (Module 4 "
+            f"temporary test schema or Module 3 output), so nothing was "
+            f"reviewed and no verdict is given: {error}")
+
+
+def _choose_adapter(data):
+    """
+    "temporary" for Module 4's test schema (or anything else with a
+    schema_version that is not a verified Module 3 one - that adapter then
+    rejects it), "module3" for Module 3 output. Decided from explicit markers
+    only: a verified Module 3 schema_version, or - with NO schema_version -
+    a job_id together with run records or metrics.
+    """
+    if not isinstance(data, dict):
+        return "temporary"
+    version = data.get("schema_version")
+    if version in m3.VERIFIED_SCHEMA_VERSIONS:
+        return "module3"
+    if "schema_version" not in data and "job_id" in data and any(
+            key in data for key in ("history", "runs", "metrics")):
+        return "module3"
+    return "temporary"
 
 
 def _resolve_job_id(job_id, experiment_id):
@@ -264,22 +330,25 @@ def _resolve_job_id(job_id, experiment_id):
     return None, None
 
 
-def _failed_experiment_result(internal, generated_at, common):
+def _failed_experiment_result(internal, generated_at, common, notes=None):
     ignored = {"metrics": len(internal["metrics"]),
                "comparisons": len(internal["comparisons"])}
     reason = (f" (reported error: {internal['error'].strip().rstrip('.')})"
               if internal["error"] else "")
-    message = (f"The experiment is reported as failed{reason}. Its results "
+    timed_out = (internal.get("module3") or {}).get("status") == "timeout"
+    what = "timed out" if timed_out else "failed"
+    message = (f"The experiment is reported as {what}{reason}. Its results "
                f"were not statistically reviewed, because numbers from a "
                f"failed run cannot be relied on; no verdict is given.")
-    notes = []
+    notes = list(notes or [])
     if ignored["metrics"] or ignored["comparisons"]:
         notes.append(f"Not reviewed: {ignored['metrics']} metric(s) and "
                      f"{ignored['comparisons']} comparison(s) present in the "
                      "failed run.")
     return _result(
         EXPERIMENT_FAILED, generated_at, **common, message=message,
-        errors=[{"stage": "experiment", "type": "ExperimentFailed",
+        errors=[{"stage": "experiment",
+                 "type": "ExperimentTimedOut" if timed_out else "ExperimentFailed",
                  "message": internal["error"] or "No error description given."}],
         notes=notes)
 
@@ -287,7 +356,7 @@ def _failed_experiment_result(internal, generated_at, common):
 def _result(outcome, generated_at, message, source=None, job_id=None,
             experiment_id=None, experiment_status=None,
             is_temporary_schema=None, verdict=None, critic_report=None,
-            errors=None, notes=None, resolved_job_id=None):
+            errors=None, notes=None, resolved_job_id=None, module3=None):
     """Assemble the agent result. Every outcome has exactly RESULT_KEYS."""
     if resolved_job_id is None:
         resolved_job_id = _resolve_job_id(job_id, experiment_id)
@@ -305,6 +374,7 @@ def _result(outcome, generated_at, message, source=None, job_id=None,
         "critic_report": critic_report,
         "errors": errors or [],
         "notes": notes or [],
+        "module3": module3,
     }
 
 
@@ -362,9 +432,12 @@ def main(argv=None):
     internal error occurred.
     """
     parser = argparse.ArgumentParser(
-        description="Statistical Critic Agent (temporary input schema).")
+        description="Statistical Critic Agent (Module 4 temporary test schema "
+                    "or Module 3 execution_result.json).")
     parser.add_argument("inputs", nargs="*",
-                        help="temporary-schema JSON files (default: built-in example)")
+                        help="temporary-schema JSON files or Module 3 "
+                             "execution_result.json files (default: built-in "
+                             "example)")
     parser.add_argument("--job-id", default=None,
                         help="job identifier (only with a single input)")
     parser.add_argument("--out-dir", default=None,

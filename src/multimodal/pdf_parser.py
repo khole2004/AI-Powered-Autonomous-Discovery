@@ -14,25 +14,99 @@ this file turns a PDF into text and table rows; the other turns it into images.
 Tables that are actually scanned/screenshot images (no selectable text) cannot
 be read here - `figure_extractor.detect_tables` records those separately as
 needing OCR or manual review, so they are never silently lost.
+
+Structured output
+-----------------
+  * `parse_pdf`        - text (per page, page numbers preserved) + text tables
+                         + document metadata in ONE predictable JSON-ready dict.
+                         It never raises for a bad PDF: problems are reported
+                         in `status` / `errors` so a pipeline can carry on.
+  * `save_parsed_pdf`  - write that dict to a JSON file.
+
+The lower-level `extract_*` functions keep their original behaviour and raise
+FileNotFoundError / ValueError for unusable input.
+
+Run directly (defaults to the bundled sample paper):
+
+    python src/multimodal/pdf_parser.py [PDF] [--out-dir DIR]
 """
 
-import pymupdf
+import argparse
+import json
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
+
+import pymupdf
+
+# Version of the parse_pdf() output format (provisional, Module 4 internal).
+PARSER_OUTPUT_VERSION = "module4-pdf-parse-v0"
+
+# PDF metadata keys copied into the structured output (all may be empty).
+METADATA_KEYS = ("title", "author", "subject", "keywords", "creator",
+                 "producer", "creationDate", "modDate", "format")
+
+
+def _open_pdf(pdf_path: Path) -> "pymupdf.Document":
+    """
+    Open a PDF safely, turning every failure into a clear, documented error.
+
+    Raises
+    ------
+    FileNotFoundError  the path is missing or is not a file.
+    ValueError         empty, corrupted, not a PDF, password-protected, or
+                       without any pages.
+    """
+    if not pdf_path.exists():
+        raise FileNotFoundError(f"PDF not found: {pdf_path}")
+    if not pdf_path.is_file():
+        raise FileNotFoundError(f"Not a file: {pdf_path}")
+    if pdf_path.stat().st_size == 0:
+        raise ValueError(f"PDF file is empty (0 bytes): {pdf_path}")
+
+    try:
+        pdf = pymupdf.open(pdf_path)
+    except Exception as error:
+        raise ValueError(f"Could not open PDF (corrupted or not a PDF): "
+                         f"{pdf_path} ({error})") from error
+
+    if not pdf.is_pdf:
+        pdf.close()
+        raise ValueError(f"File is not a PDF document: {pdf_path}")
+    if pdf.needs_pass:
+        pdf.close()
+        raise ValueError(f"PDF is password-protected and cannot be read: "
+                         f"{pdf_path}")
+    if pdf.page_count == 0:
+        # A truncated or damaged file (e.g. an interrupted download) opens
+        # only after PyMuPDF repairs it, and then shows 0 pages. Say so,
+        # instead of implying the PDF is merely empty.
+        damaged = pdf.is_repaired
+        pdf.close()
+        if damaged:
+            raise ValueError(f"PDF has no readable pages - the file is "
+                             f"corrupted or truncated: {pdf_path}")
+        raise ValueError(f"PDF has no pages: {pdf_path}")
+    return pdf
 
 
 def extract_text_from_pdf(pdf_path):
     """
-    Extract text from a research PDF.
+    Extract plain text from a research PDF, one record per page.
+
+    Returns ``[{"page_number": 1, "text": "..."}, ...]`` with 1-based page
+    numbers. A page without selectable text (e.g. a scanned image) gives
+    ``"text": ""``.
+
+    Raises FileNotFoundError for a missing path and ValueError for a file that
+    is empty, corrupted, not a PDF, or password-protected.
     """
 
     pdf_path = Path(pdf_path)
 
-    if not pdf_path.exists():
-        raise FileNotFoundError(f"PDF not found: {pdf_path}")
-
     extracted_pages = []
 
-    with pymupdf.open(pdf_path) as pdf:
+    with _open_pdf(pdf_path) as pdf:
 
         for page_number, page in enumerate(pdf, start=1):
 
@@ -161,21 +235,7 @@ def extract_tables_from_pdf(pdf_path):
     """
 
     pdf_path = Path(pdf_path)
-
-    if not pdf_path.exists():
-        raise FileNotFoundError(f"PDF not found: {pdf_path}")
-
-    if not pdf_path.is_file():
-        raise FileNotFoundError(f"Not a file: {pdf_path}")
-
-    try:
-        pdf = pymupdf.open(pdf_path)
-    except Exception as error:
-        raise ValueError(f"Could not open PDF: {pdf_path} ({error})") from error
-
-    if not pdf.is_pdf:
-        pdf.close()
-        raise ValueError(f"File is not a PDF document: {pdf_path}")
+    pdf = _open_pdf(pdf_path)
 
     extracted_tables = []
 
@@ -209,46 +269,195 @@ def extract_tables_from_pdf(pdf_path):
     return extracted_tables
 
 
-if __name__ == "__main__":
+# ===========================================================================
+# Structured (JSON) output
+# ===========================================================================
 
-    project_root = Path(__file__).resolve().parents[2]
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
-    pdf_path = project_root / "sample_pdfs" / "sample_paper1.pdf"
 
-    # ----- 1: plain page text (original behaviour, unchanged) --------------
-    pages = extract_text_from_pdf(pdf_path)
+def _error_record(stage: str, error: BaseException) -> dict:
+    return {"stage": stage, "type": type(error).__name__, "message": str(error)}
 
-    output_path = project_root / "sample_pdfs" / "extracted_text.txt"
 
-    with open(output_path, "w", encoding="utf-8") as file:
+def parse_pdf(pdf_path, include_tables: bool = True,
+              generated_at: str | None = None) -> dict[str, Any]:
+    """
+    Parse a PDF into ONE predictable, JSON-serialisable dictionary.
 
-        for page in pages:
+    Unlike the `extract_*` functions this NEVER raises for a bad PDF: a
+    missing, empty, corrupted, non-PDF or password-protected file gives
+    ``status == "error"`` with the reason in ``errors``, and every key is
+    still present (lists empty, counts 0, unknowns None).
+
+    Returns
+    -------
+    {
+      "parser_version": "module4-pdf-parse-v0",
+      "generated_at": ISO-8601 UTC timestamp,
+      "source_pdf": str, "file_name": str,
+      "status": "ok" | "partial" | "error",
+          ok      - text (and tables, if requested) extracted
+          partial - text extracted, but table extraction failed
+          error   - the PDF could not be read at all
+      "page_count": int,
+      "metadata": {title, author, ... (None when empty)} | None,
+      "pages": [{"page_number": 1, "text": str, "char_count": int,
+                 "word_count": int, "has_text": bool}],
+      "pages_without_text": [page numbers with no selectable text - possibly
+                             scanned pages that would need OCR],
+      "tables": [records from extract_tables_from_pdf]  (text-based only),
+      "table_extraction": "completed" | "not_requested" | "failed",
+      "summary": {"pages", "pages_with_text", "characters", "words",
+                  "text_tables"},
+      "errors": [{"stage", "type", "message"}],
+    }
+    """
+    pdf_path = Path(pdf_path)
+    result: dict[str, Any] = {
+        "parser_version": PARSER_OUTPUT_VERSION,
+        "generated_at": generated_at or _now(),
+        "source_pdf": str(pdf_path),
+        "file_name": pdf_path.name,
+        "status": "error",
+        "page_count": 0,
+        "metadata": None,
+        "pages": [],
+        "pages_without_text": [],
+        "tables": [],
+        "table_extraction": "not_requested",
+        "summary": {"pages": 0, "pages_with_text": 0, "characters": 0,
+                    "words": 0, "text_tables": 0},
+        "errors": [],
+    }
+
+    try:
+        with _open_pdf(pdf_path) as pdf:
+            raw_meta = pdf.metadata or {}
+            result["metadata"] = {key: (raw_meta.get(key) or None)
+                                  for key in METADATA_KEYS}
+            for page_number, page in enumerate(pdf, start=1):
+                text = page.get_text()
+                result["pages"].append({
+                    "page_number": page_number,
+                    "text": text,
+                    "char_count": len(text),
+                    "word_count": len(text.split()),
+                    "has_text": bool(text.strip()),
+                })
+    except (FileNotFoundError, ValueError) as error:
+        result["errors"].append(_error_record("open", error))
+        return result
+    except Exception as error:                       # unexpected PyMuPDF failure
+        result["errors"].append(_error_record("text", error))
+        result["pages"] = []
+        return result
+
+    result["status"] = "ok"
+    result["page_count"] = len(result["pages"])
+    result["pages_without_text"] = [p["page_number"] for p in result["pages"]
+                                    if not p["has_text"]]
+
+    if include_tables:
+        try:
+            result["tables"] = extract_tables_from_pdf(pdf_path)
+            result["table_extraction"] = "completed"
+        except Exception as error:
+            result["table_extraction"] = "failed"
+            result["status"] = "partial"
+            result["errors"].append(_error_record("tables", error))
+
+    result["summary"] = {
+        "pages": result["page_count"],
+        "pages_with_text": sum(p["has_text"] for p in result["pages"]),
+        "characters": sum(p["char_count"] for p in result["pages"]),
+        "words": sum(p["word_count"] for p in result["pages"]),
+        "text_tables": len(result["tables"]),
+    }
+    return result
+
+
+def parsed_pdf_to_json(result: dict, indent: int = 2) -> str:
+    """The parse_pdf() result as a JSON string (non-ASCII kept as-is)."""
+    return json.dumps(result, indent=indent, ensure_ascii=False)
+
+
+def save_parsed_pdf(result: dict, path) -> Path:
+    """Write a parse_pdf() result to a JSON file (folders created)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(parsed_pdf_to_json(result), encoding="utf-8")
+    return path
+
+
+def _write_text_outputs(result: dict, out_dir: Path) -> tuple[Path, Path]:
+    """The original human-readable .txt outputs, kept for compatibility."""
+    text_path = out_dir / "extracted_text.txt"
+    with open(text_path, "w", encoding="utf-8") as file:
+        for page in result["pages"]:
             file.write(f"\n--- Page {page['page_number']} ---\n")
             file.write(page["text"])
             file.write("\n")
 
-    print(f"Text extraction completed!")
-    print(f"Output saved to: {output_path}")
-
-    # ----- 2: text-based tables (new) --------------------------------------
-    tables = extract_tables_from_pdf(pdf_path)
-
-    tables_path = project_root / "sample_pdfs" / "extracted_tables.txt"
-
+    tables_path = out_dir / "extracted_tables.txt"
     with open(tables_path, "w", encoding="utf-8") as file:
-
-        for table in tables:
+        for table in result["tables"]:
             file.write(f"\n--- Table on page {table['page_number']} "
                        f"(index {table['table_index']}, "
                        f"{table['row_count']}x{table['col_count']}) ---\n")
             for row in table["rows"]:
                 file.write(" | ".join(row))
                 file.write("\n")
+    return text_path, tables_path
 
-    print()
-    print(f"Table extraction completed!")
-    print(f"Text-based tables found: {len(tables)}")
-    for table in tables:
+
+def main(argv=None) -> int:
+    """Command line: parse one PDF, write JSON (+ the legacy .txt files)."""
+    project_root = Path(__file__).resolve().parents[2]
+    default_pdf = project_root / "sample_pdfs" / "sample_paper1.pdf"
+
+    parser = argparse.ArgumentParser(
+        description="Extract page text and text-based tables from a PDF.")
+    parser.add_argument("pdf", nargs="?", default=str(default_pdf),
+                        help="PDF to parse (default: sample_pdfs/sample_paper1.pdf)")
+    parser.add_argument("--out-dir", default=None,
+                        help="output folder (default: the PDF's folder)")
+    parser.add_argument("--no-tables", action="store_true",
+                        help="skip text-table extraction")
+    args = parser.parse_args(argv)
+
+    pdf_path = Path(args.pdf)
+    out_dir = Path(args.out_dir) if args.out_dir else pdf_path.parent
+    result = parse_pdf(pdf_path, include_tables=not args.no_tables)
+
+    if result["status"] == "error":
+        for error in result["errors"]:
+            print(f"ERROR: {error['message']}")
+        return 1
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    json_path = save_parsed_pdf(result, out_dir / "extracted_text.json")
+    text_path, tables_path = _write_text_outputs(result, out_dir)
+
+    summary = result["summary"]
+    print(f"Parsed: {pdf_path}  (status: {result['status']})")
+    print(f"Pages: {summary['pages']}  with text: {summary['pages_with_text']}  "
+          f"words: {summary['words']}")
+    if result["pages_without_text"]:
+        print(f"Pages without selectable text (may need OCR): "
+              f"{result['pages_without_text']}")
+    print(f"Text-based tables: {summary['text_tables']}")
+    for table in result["tables"]:
         print(f"  page {table['page_number']}: "
               f"{table['row_count']} rows x {table['col_count']} cols")
-    print(f"Output saved to: {tables_path}")
+    for error in result["errors"]:
+        print(f"WARNING [{error['stage']}]: {error['message']}")
+    print(f"JSON  : {json_path}")
+    print(f"Text  : {text_path}")
+    print(f"Tables: {tables_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

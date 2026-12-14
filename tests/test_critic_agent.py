@@ -305,9 +305,11 @@ class TestModuleBoundaries(unittest.TestCase):
 
     def test_uses_only_the_critic_modules(self):
         project = {n for n in self.imports
-                   if n.startswith("critic") or n in ("report", "stats_checks")}
+                   if n.startswith("critic")
+                   or n in ("report", "stats_checks", "module3_adapter")}
         self.assertEqual(project, {"critic", "critic.report", "critic.stats_checks",
-                                   "report", "stats_checks"})
+                                   "critic.module3_adapter",
+                                   "report", "stats_checks", "module3_adapter"})
 
 
 # ===========================================================================

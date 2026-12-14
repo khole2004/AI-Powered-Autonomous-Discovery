@@ -1,0 +1,336 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "module4-output-v0",
+  "title": "Module 4 combined output (PROVISIONAL, output_version module4-output-v0)",
+  "description": "Describes module4_output.json written by src/module4_orchestrator.py (run_module4). PROVISIONAL - NOT a final contract. The statistical input is still Module 4's temporary test schema 'module4-temporary-test-schema-v0' because Module 3's ExecutionResult has not been confirmed. Every stage block is always present; a stage that did not run has status 'not_requested' or 'skipped' and its data block is null (or empty), never filled with placeholders. The nested 'critic.critic_report' object is described separately by src/critic/schemas/module4_critic_report_schema.json. All file paths inside 'figures' and 'figure_analysis' are relative to 'output_dir'.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["output_version", "orchestrator_version", "is_provisional", "job_id",
+               "job_id_source", "generated_at", "output_dir", "inputs", "overall_status",
+               "stages", "document", "figures", "figure_analysis", "critic",
+               "integration", "notes", "paper_id", "paper_id_source"],
+  "properties": {
+    "output_version": {"const": "module4-output-v0"},
+    "orchestrator_version": {"const": "module4-orchestrator-v0"},
+    "is_provisional": {"const": true},
+    "job_id": {"type": ["string", "null"], "description": "Provided job id, else the critic's experiment_id, else null (never invented)."},
+    "job_id_source": {"enum": ["provided", "experiment_id (temporary schema)", null]},
+    "paper_id": {"type": ["string", "null"], "description": "The caller's paper_id, else the paper_id supplied in Module 3's input, else the PDF file name without extension, else null. Kept separate from job_id and never derived from it."},
+    "paper_id_source": {"enum": ["provided", "pdf_file_name", null], "description": "'provided' = given by the caller or supplied in Module 3's input; 'pdf_file_name' = inferred from the PDF file name."},
+    "generated_at": {"type": "string", "format": "date-time"},
+    "output_dir": {"type": "string", "description": "Output folder as given by the caller."},
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pdf_path", "paper_id", "execution_result_source", "vlm_mode"],
+      "properties": {
+        "pdf_path": {"type": ["string", "null"]},
+        "paper_id": {"type": ["string", "null"], "description": "Paper identifier given by the caller (e.g. Module 3's paper_id); null when none was given. Kept separate from job_id and never derived from it."},
+        "execution_result_source": {"type": ["string", "null"], "description": "File path, 'in-memory object', or null."},
+        "vlm_mode": {"enum": ["mock", "real", "off"]}
+      }
+    },
+    "overall_status": {
+      "enum": ["completed", "completed_with_errors", "failed", "nothing_requested"],
+      "description": "completed = every requested stage completed; completed_with_errors = some did; failed = none did."
+    },
+    "stages": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pdf_parsing", "figure_extraction", "figure_analysis", "statistical_critic"],
+      "properties": {
+        "pdf_parsing": {"$ref": "#/$defs/stage"},
+        "figure_extraction": {"$ref": "#/$defs/stage"},
+        "figure_analysis": {"$ref": "#/$defs/stage"},
+        "statistical_critic": {"$ref": "#/$defs/stage"}
+      }
+    },
+    "document": {"anyOf": [{"$ref": "#/$defs/document"}, {"type": "null"}], "description": "pdf_parser.parse_pdf() result; null when no PDF was given."},
+    "figures": {"anyOf": [{"$ref": "#/$defs/figures"}, {"type": "null"}], "description": "figure_extractor.extract_all() result; null when no PDF was given or it could not be read."},
+    "figure_analysis": {"$ref": "#/$defs/figureAnalysis"},
+    "critic": {"anyOf": [{"$ref": "#/$defs/criticAgentResult"}, {"type": "null"}], "description": "CriticAgent.review() result; null when no ExecutionResult was given."},
+    "integration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["module3_input", "module5_handoff_file", "module5_handoff_version"],
+      "properties": {
+        "module3_input": {"type": "string"},
+        "module5_handoff_file": {"const": "module5_handoff.json"},
+        "module5_handoff_version": {"const": "module4-to-module5-v0"}
+      }
+    },
+    "notes": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "nullableString": {"type": ["string", "null"]},
+    "bbox": {
+      "anyOf": [
+        {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4},
+        {"type": "null"}
+      ],
+      "description": "[x0, y0, x1, y1] in PDF points; null when unknown."
+    },
+    "errorRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stage", "type", "message"],
+      "properties": {
+        "stage": {"type": "string"},
+        "type": {"type": "string"},
+        "message": {"type": "string"},
+        "traceback": {"type": "string", "description": "Only for unexpected internal errors."}
+      }
+    },
+    "stage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "message", "errors", "log"],
+      "properties": {
+        "status": {"enum": ["completed", "failed", "skipped", "not_requested"]},
+        "message": {"type": "string"},
+        "errors": {"type": "array", "items": {"$ref": "#/$defs/errorRecord"}},
+        "log": {"type": "array", "items": {"type": "string"}, "description": "Console notes captured from the extractor (e.g. a figure that could not be located)."}
+      }
+    },
+    "textTable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page_number", "table_index", "bbox", "row_count", "col_count", "rows"],
+      "properties": {
+        "page_number": {"type": "integer", "minimum": 1},
+        "table_index": {"type": "integer", "minimum": 0},
+        "bbox": {"$ref": "#/$defs/bbox"},
+        "row_count": {"type": "integer", "minimum": 0},
+        "col_count": {"type": "integer", "minimum": 0},
+        "rows": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}}
+      }
+    },
+    "document": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parser_version", "generated_at", "source_pdf", "file_name", "status",
+                   "page_count", "metadata", "pages", "pages_without_text", "tables",
+                   "table_extraction", "summary", "errors"],
+      "properties": {
+        "parser_version": {"const": "module4-pdf-parse-v0"},
+        "generated_at": {"type": "string", "format": "date-time"},
+        "source_pdf": {"type": "string"},
+        "file_name": {"type": "string"},
+        "status": {"enum": ["ok", "partial", "error"]},
+        "page_count": {"type": "integer", "minimum": 0},
+        "metadata": {
+          "anyOf": [
+            {"type": "object", "additionalProperties": {"$ref": "#/$defs/nullableString"}},
+            {"type": "null"}
+          ]
+        },
+        "pages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["page_number", "text", "char_count", "word_count", "has_text"],
+            "properties": {
+              "page_number": {"type": "integer", "minimum": 1},
+              "text": {"type": "string"},
+              "char_count": {"type": "integer", "minimum": 0},
+              "word_count": {"type": "integer", "minimum": 0},
+              "has_text": {"type": "boolean"}
+            }
+          }
+        },
+        "pages_without_text": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+        "tables": {"type": "array", "items": {"$ref": "#/$defs/textTable"}},
+        "table_extraction": {"enum": ["completed", "not_requested", "failed"]},
+        "summary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["pages", "pages_with_text", "characters", "words", "text_tables"],
+          "properties": {
+            "pages": {"type": "integer", "minimum": 0},
+            "pages_with_text": {"type": "integer", "minimum": 0},
+            "characters": {"type": "integer", "minimum": 0},
+            "words": {"type": "integer", "minimum": 0},
+            "text_tables": {"type": "integer", "minimum": 0}
+          }
+        },
+        "errors": {"type": "array", "items": {"$ref": "#/$defs/errorRecord"}}
+      }
+    },
+    "embeddedImage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page_number", "placement_index", "file_name", "file_path", "width", "height",
+                   "format", "colorspace", "bits_per_component", "size_bytes", "bbox",
+                   "duplicate_of", "classification", "fragment_of", "associated_figure",
+                   "associated_caption"],
+      "properties": {
+        "page_number": {"type": "integer", "minimum": 1},
+        "placement_index": {"type": "integer", "minimum": 1},
+        "file_name": {"type": "string"},
+        "file_path": {"type": "string", "description": "Relative to output_dir; for a duplicate, the first copy's file."},
+        "width": {"type": "integer", "minimum": 0},
+        "height": {"type": "integer", "minimum": 0},
+        "format": {"type": "string"},
+        "colorspace": {"type": "string"},
+        "bits_per_component": {"type": "integer", "minimum": 0},
+        "size_bytes": {"type": "integer", "minimum": 0},
+        "bbox": {"$ref": "#/$defs/bbox"},
+        "duplicate_of": {"$ref": "#/$defs/nullableString"},
+        "classification": {"enum": ["standalone_image", "image_fragment"]},
+        "fragment_of": {"$ref": "#/$defs/nullableString"},
+        "associated_figure": {"$ref": "#/$defs/nullableString", "description": "Label of the figure crop this image lies inside, e.g. 'Figure 2'."},
+        "associated_caption": {"$ref": "#/$defs/nullableString"}
+      }
+    },
+    "figureRegion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page_number", "label", "figure_number", "kind", "caption", "file_name",
+                   "file_path", "bbox", "search_direction", "extraction_method",
+                   "region_type", "region_confidence"],
+      "properties": {
+        "page_number": {"type": "integer", "minimum": 1},
+        "label": {"type": "string"},
+        "figure_number": {"type": "integer", "minimum": 0},
+        "kind": {"enum": ["figure", "table"]},
+        "caption": {"type": "string"},
+        "file_name": {"$ref": "#/$defs/nullableString"},
+        "file_path": {"$ref": "#/$defs/nullableString"},
+        "bbox": {"$ref": "#/$defs/bbox"},
+        "search_direction": {"enum": ["up", "down"]},
+        "extraction_method": {"const": "region_crop"},
+        "region_type": {"enum": ["figure_region", "table_region"]},
+        "region_confidence": {"enum": ["detected", "uncertain", "not_located"]}
+      }
+    },
+    "tableTriage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page_number", "label", "table_number", "caption", "status", "handled_by",
+                   "bbox", "file_name", "file_path"],
+      "properties": {
+        "page_number": {"type": "integer", "minimum": 1},
+        "label": {"type": "string"},
+        "table_number": {"type": "integer", "minimum": 0},
+        "caption": {"type": "string"},
+        "status": {"enum": ["text_based", "image_based_requires_ocr", "unresolved_manual_review"]},
+        "handled_by": {"enum": ["pdf_parser", "ocr_or_manual_review", "manual_review"]},
+        "bbox": {"$ref": "#/$defs/bbox"},
+        "file_name": {"$ref": "#/$defs/nullableString"},
+        "file_path": {"$ref": "#/$defs/nullableString"}
+      }
+    },
+    "figures": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["embedded_images", "figure_regions", "tables", "summary"],
+      "properties": {
+        "embedded_images": {"type": "array", "items": {"$ref": "#/$defs/embeddedImage"}},
+        "figure_regions": {"type": "array", "items": {"$ref": "#/$defs/figureRegion"}},
+        "tables": {"type": "array", "items": {"$ref": "#/$defs/tableTriage"}},
+        "summary": {
+          "type": "object",
+          "additionalProperties": {"type": "integer", "minimum": 0},
+          "required": ["embedded_image_placements", "unique_embedded_images", "figure_captions",
+                       "figure_crops", "figures_not_located", "table_captions",
+                       "text_based_tables", "image_based_tables_requiring_ocr",
+                       "unresolved_tables"]
+        }
+      }
+    },
+    "figureAnalysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "is_mock", "model", "readiness", "results"],
+      "properties": {
+        "mode": {"enum": ["mock", "real", "off"]},
+        "is_mock": {"type": ["boolean", "null"], "description": "null when no client was created (off / nothing to analyse)."},
+        "model": {"$ref": "#/$defs/nullableString"},
+        "readiness": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["mode", "server_reachable", "model_available", "installed_models", "message"],
+              "properties": {
+                "mode": {"enum": ["ollama", "mock"]},
+                "server_reachable": {"type": "boolean"},
+                "model_available": {"type": "boolean"},
+                "installed_models": {"type": "array", "items": {"type": "string"}},
+                "message": {"type": "string"}
+              }
+            },
+            {"type": "null"}
+          ]
+        },
+        "results": {"type": "array", "items": {"$ref": "#/$defs/figureAnalysisResult"}}
+      }
+    },
+    "figureAnalysisResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "page_number", "figure_file", "caption", "status", "is_mock", "source",
+                   "model", "disclaimer", "analysis", "missing_fields", "raw_response",
+                   "duration_seconds", "error"],
+      "properties": {
+        "label": {"$ref": "#/$defs/nullableString"},
+        "page_number": {"type": ["integer", "null"]},
+        "figure_file": {"$ref": "#/$defs/nullableString"},
+        "caption": {"$ref": "#/$defs/nullableString"},
+        "status": {"enum": ["ok", "partial", "unstructured", "skipped", "error"]},
+        "is_mock": {"type": "boolean", "description": "true = placeholder from MockVLMClient, NOT AI analysis."},
+        "source": {"enum": ["ollama", "mock", null]},
+        "model": {"$ref": "#/$defs/nullableString"},
+        "disclaimer": {"$ref": "#/$defs/nullableString"},
+        "analysis": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["figure_summary", "chart_type", "x_axis", "y_axis", "trends_and_patterns",
+                           "legend", "important_observations", "limitations_or_uncertainty"],
+              "properties": {
+                "figure_summary": true, "chart_type": true, "x_axis": true, "y_axis": true,
+                "trends_and_patterns": true, "legend": true, "important_observations": true,
+                "limitations_or_uncertainty": true
+              },
+              "description": "Each field is whatever the model returned (usually a string; important_observations usually a list), or null when it gave none."
+            },
+            {"type": "null"}
+          ]
+        },
+        "missing_fields": {"type": "array", "items": {"type": "string"}},
+        "raw_response": {"$ref": "#/$defs/nullableString"},
+        "duration_seconds": {"type": ["number", "null"]},
+        "error": {"$ref": "#/$defs/nullableString"}
+      }
+    },
+    "criticAgentResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agent_version", "outcome", "verdict", "message", "job_id", "job_id_source",
+                   "experiment_status", "is_temporary_schema", "source", "generated_at",
+                   "critic_report", "errors", "notes", "module3"],
+      "properties": {
+        "agent_version": {"const": "module4-critic-agent-v0"},
+        "outcome": {"enum": ["reviewed", "experiment_failed", "invalid_input", "internal_error"]},
+        "verdict": {
+          "enum": ["issues_found", "concerns", "no_issues_detected", "incomplete", "inconclusive", null],
+          "description": "Set ONLY when outcome is 'reviewed'; null otherwise."
+        },
+        "message": {"type": "string"},
+        "job_id": {"$ref": "#/$defs/nullableString"},
+        "job_id_source": {"enum": ["provided", "experiment_id (temporary schema)", null]},
+        "experiment_status": {"enum": ["completed", "failed", null]},
+        "is_temporary_schema": {"type": ["boolean", "null"]},
+        "source": {"$ref": "#/$defs/nullableString"},
+        "generated_at": {"type": "string", "format": "date-time"},
+        "critic_report": {"type": ["object", "null"], "description": "See src/critic/schemas/module4_critic_report_schema.json."},
+        "errors": {"type": "array", "items": {"$ref": "#/$defs/errorRecord"}},
+        "notes": {"type": "array", "items": {"type": "string"}},
+        "module3": {"type": ["object", "null"], "description": "For Module 3 input: everything Module 3 supplied, as preserved by src/critic/module3_adapter.py (job_id, paper_id, hypothesis_id, runs with run_id / seed / status / metrics / sample_size, reported summaries, artifacts and their accessibility, notes). null for temporary-schema input."}
+      }
+    }
+  }
+}

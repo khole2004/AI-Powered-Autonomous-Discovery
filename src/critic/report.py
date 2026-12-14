@@ -292,10 +292,33 @@ def _notes(stats_report, entries):
     """Standing caveats that apply to the whole report."""
     notes = []
     if stats_report["is_temporary_schema"]:
-        notes.append(
-            f"Input used the TEMPORARY test schema "
-            f"'{stats_report['schema_version']}'. It is not Module 3's "
-            "ExecutionResult, and no compatibility with Module 3 is implied.")
+        if stats_report["schema_version"] == sc.TEMP_SCHEMA_VERSION:
+            notes.append(
+                f"Input used the TEMPORARY test schema "
+                f"'{stats_report['schema_version']}'. It is not Module 3's "
+                "ExecutionResult, and no compatibility with Module 3 is implied.")
+        else:
+            # e.g. the Module 3 adapter (critic/module3_adapter.py): a format
+            # never seen in real output, or a verified format used for a case
+            # outside the verified scope (e.g. timed-out runs).
+            scope = ((stats_report.get("module3") or {})
+                     .get("verification_scope") or {})
+            if scope.get("outside_scope_reason") and (
+                    stats_report.get("module3") or {}).get("input_format"):
+                notes.append(
+                    f"Input format '{stats_report['schema_version']}' was "
+                    "verified against real Module 3 files for SUCCESSFUL "
+                    "output only; this input is outside that scope, so it is "
+                    "treated as provisional.")
+            else:
+                notes.append(
+                    f"Input was read with the PROVISIONAL format "
+                    f"'{stats_report['schema_version']}', which has not been "
+                    "verified against real Module 3 files.")
+    # Notes from an adapter (e.g. failed/timed-out runs, no comparison
+    # metadata) - kept so the report never hides why it is limited.
+    for note in (stats_report.get("module3") or {}).get("notes", []):
+        notes.append(f"Module 3 input: {note}")
     if any(e["effect_size"] for e in entries):
         notes.append("Effect sizes are DERIVED from t statistics and sample "
                      "sizes; they were not reported in the input.")

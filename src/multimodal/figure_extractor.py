@@ -192,6 +192,50 @@ def _slugify_label(label):
     return re.sub(r"[^a-z0-9]", "", label.lower())
 
 
+def _open_pdf(pdf_path):
+    """
+    Open a PDF safely; every failure becomes a clear, documented error.
+
+    (Deliberately a separate copy of pdf_parser's helper: the two ingestion
+    modules must not import each other.)
+
+    Raises
+    ------
+    FileNotFoundError : path missing or not a file.
+    ValueError        : empty, corrupted, not a PDF, password-protected, or
+                        without any pages.
+    """
+    if not pdf_path.exists():
+        raise FileNotFoundError(f"PDF not found: {pdf_path}")
+    if not pdf_path.is_file():
+        raise FileNotFoundError(f"Not a file: {pdf_path}")
+    if pdf_path.stat().st_size == 0:
+        raise ValueError(f"PDF file is empty (0 bytes): {pdf_path}")
+    try:
+        pdf = pymupdf.open(pdf_path)
+    except Exception as error:
+        raise ValueError(f"Could not open PDF (corrupted or not a PDF): "
+                         f"{pdf_path} ({error})") from error
+    if not pdf.is_pdf:
+        pdf.close()
+        raise ValueError(f"File is not a PDF document: {pdf_path}")
+    if pdf.needs_pass:
+        pdf.close()
+        raise ValueError(f"PDF is password-protected and cannot be read: "
+                         f"{pdf_path}")
+    if pdf.page_count == 0:
+        # A truncated or damaged file (e.g. an interrupted download) opens
+        # only after PyMuPDF repairs it, and then shows 0 pages. Say so,
+        # instead of implying the PDF is merely empty.
+        damaged = pdf.is_repaired
+        pdf.close()
+        if damaged:
+            raise ValueError(f"PDF has no readable pages - the file is "
+                             f"corrupted or truncated: {pdf_path}")
+        raise ValueError(f"PDF has no pages: {pdf_path}")
+    return pdf
+
+
 # ---------------------------------------------------------------------------
 # Page-level geometry collection
 # ---------------------------------------------------------------------------
@@ -526,25 +570,18 @@ def extract_embedded_images(
     ValueError        : file exists but is not a readable PDF.
     """
     pdf_path = Path(pdf_path)
-    if not pdf_path.exists():
-        raise FileNotFoundError(f"PDF not found: {pdf_path}")
-    if not pdf_path.is_file():
-        raise FileNotFoundError(f"Not a file: {pdf_path}")
+    # Validate the PDF first, so a bad path never leaves an empty folder.
+    pdf = _open_pdf(pdf_path)
 
     if output_dir is None:
         project_root = Path(__file__).resolve().parents[2]
         output_dir = project_root / "sample_pdfs" / "extracted_figures"
     output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-
     try:
-        pdf = pymupdf.open(pdf_path)
-    except Exception as error:
-        raise ValueError(f"Could not open PDF: {pdf_path} ({error})") from error
-
-    if not pdf.is_pdf:
+        output_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
         pdf.close()
-        raise ValueError(f"File is not a PDF document: {pdf_path}")
+        raise
 
     records = []
     # Maps an image fingerprint -> the file name it was first written as.
@@ -686,24 +723,18 @@ def extract_figure_regions(pdf_path, output_dir=None, dpi=CROP_DPI):
     Raises the same errors as `extract_embedded_images`.
     """
     pdf_path = Path(pdf_path)
-    if not pdf_path.exists():
-        raise FileNotFoundError(f"PDF not found: {pdf_path}")
-    if not pdf_path.is_file():
-        raise FileNotFoundError(f"Not a file: {pdf_path}")
+    # Validate the PDF first, so a bad path never leaves an empty folder.
+    pdf = _open_pdf(pdf_path)
 
     if output_dir is None:
         project_root = Path(__file__).resolve().parents[2]
         output_dir = project_root / "sample_pdfs" / "extracted_figure_regions"
     output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-
     try:
-        pdf = pymupdf.open(pdf_path)
-    except Exception as error:
-        raise ValueError(f"Could not open PDF: {pdf_path} ({error})") from error
-    if not pdf.is_pdf:
+        output_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
         pdf.close()
-        raise ValueError(f"File is not a PDF document: {pdf_path}")
+        raise
 
     regions = []
     used_names = set()   # crop filenames already written in this run
@@ -850,23 +881,13 @@ def detect_tables(pdf_path, review_dir=None, dpi=CROP_DPI):
     Raises the same errors as `extract_embedded_images`.
     """
     pdf_path = Path(pdf_path)
-    if not pdf_path.exists():
-        raise FileNotFoundError(f"PDF not found: {pdf_path}")
-    if not pdf_path.is_file():
-        raise FileNotFoundError(f"Not a file: {pdf_path}")
 
     if review_dir is None:
         project_root = Path(__file__).resolve().parents[2]
         review_dir = project_root / "sample_pdfs" / "tables_requiring_ocr"
     review_dir = Path(review_dir)
 
-    try:
-        pdf = pymupdf.open(pdf_path)
-    except Exception as error:
-        raise ValueError(f"Could not open PDF: {pdf_path} ({error})") from error
-    if not pdf.is_pdf:
-        pdf.close()
-        raise ValueError(f"File is not a PDF document: {pdf_path}")
+    pdf = _open_pdf(pdf_path)
 
     table_notes = []
 

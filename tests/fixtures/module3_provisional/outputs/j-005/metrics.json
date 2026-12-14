@@ -1,0 +1,23 @@
+{
+  "job_id": "j-005",
+  "hypothesis_id": "h-005",
+  "sample_size_per_run": 30,
+  "metrics": {
+    "accuracy": {
+      "mean": 0.9,
+      "std": 0.0333
+    },
+    "precision": {
+      "mean": 0.8917,
+      "std": 0.0363
+    },
+    "recall": {
+      "mean": 0.9111,
+      "std": 0.0385
+    },
+    "f1_score": {
+      "mean": 0.9011,
+      "std": 0.0334
+    }
+  }
+}

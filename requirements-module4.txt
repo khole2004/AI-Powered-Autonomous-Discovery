@@ -1,0 +1,7 @@
+# Module 4 (multimodal ingestion + statistical critic) runtime dependencies.
+# Versions are the ones the test suite was run with; everything else Module 4
+# uses is the Python standard library (Python 3.10+; tested on 3.12).
+# The VLM client talks to Ollama over plain HTTP - no extra package needed.
+pymupdf>=1.24
+scipy>=1.11
+statsmodels>=0.14

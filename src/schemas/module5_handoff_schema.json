@@ -1,0 +1,170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "module4-to-module5-v0",
+  "title": "Module 4 -> Module 5 hand-off (PROVISIONAL, handoff_version module4-to-module5-v0)",
+  "description": "Describes module5_handoff.json written by src/module4_orchestrator.py (build_module5_handoff). It keeps the keys Module 5's current reader uses (branch feature/synthesis-dashboard, 'module 5/read_input.py': paper_id, extracted_content.text / images / tables, statistical_evaluation.test_name / p_value / confidence_interval / verdict) with the same meaning, and adds provenance fields. PROVISIONAL: Module 5 states its input format will be updated, and the statistics still come from Module 4's temporary input schema (Module 3's ExecutionResult not confirmed). Unavailable values are null - never placeholders. A figure 'description' is filled ONLY from a real (non-mock) vision-model analysis.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["handoff_version", "is_provisional", "source_output", "generated_at", "job_id",
+               "paper_id", "paper_id_source", "extracted_content", "figure_analysis",
+               "statistical_evaluation", "processing_status", "overall_status", "notes"],
+  "properties": {
+    "handoff_version": {"const": "module4-to-module5-v0"},
+    "is_provisional": {"const": true},
+    "source_output": {"const": "module4_output.json"},
+    "generated_at": {"type": "string", "format": "date-time"},
+    "job_id": {"type": ["string", "null"]},
+    "paper_id": {"type": ["string", "null"], "description": "The paper identifier given by the caller or supplied in Module 3's input (paper_id_source 'provided'), else the PDF file name without extension ('pdf_file_name', i.e. inferred); null when none exists. Never derived from job_id."},
+    "paper_id_source": {"enum": ["provided", "pdf_file_name", null]},
+    "extracted_content": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["available", "text", "page_count", "pages", "images", "tables", "tables_requiring_review"],
+      "properties": {
+        "available": {"type": "boolean", "description": "false when no PDF was given or it could not be read."},
+        "text": {"type": ["string", "null"], "description": "Full text, pages joined by a blank line."},
+        "page_count": {"type": ["integer", "null"], "minimum": 0},
+        "pages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["page_number", "text"],
+            "properties": {"page_number": {"type": "integer", "minimum": 1}, "text": {"type": "string"}}
+          }
+        },
+        "images": {
+          "type": "array",
+          "description": "Figure crops (with captions) plus standalone embedded images. Duplicates and fragments of a figure crop are not repeated.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["image_id", "file_path", "kind", "page_number", "label", "caption",
+                         "description", "description_source", "region_confidence"],
+            "properties": {
+              "image_id": {"type": "string"},
+              "file_path": {"type": "string", "description": "Relative to the Module 4 output folder."},
+              "kind": {"enum": ["figure_region", "embedded_image"]},
+              "page_number": {"type": "integer", "minimum": 1},
+              "label": {"type": ["string", "null"]},
+              "caption": {"type": ["string", "null"]},
+              "description": {"type": ["string", "null"], "description": "Real VLM figure_summary only; null in mock mode or when unavailable."},
+              "description_source": {"type": ["string", "null"], "description": "'vlm:<model>' when description is set."},
+              "region_confidence": {"enum": ["detected", "uncertain", null]}
+            }
+          }
+        },
+        "tables": {
+          "type": "array",
+          "description": "Text-based tables read by pdf_parser.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["table_id", "page_number", "caption", "data", "source"],
+            "properties": {
+              "table_id": {"type": "string"},
+              "page_number": {"type": "integer", "minimum": 1},
+              "caption": {"type": ["string", "null"]},
+              "data": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
+              "source": {"const": "pdf_parser (text-based)"}
+            }
+          }
+        },
+        "tables_requiring_review": {
+          "type": "array",
+          "description": "Table captions whose contents could NOT be read (image-based -> OCR, or unresolved).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["table_id", "page_number", "caption", "status", "file_path"],
+            "properties": {
+              "table_id": {"type": "string"},
+              "page_number": {"type": "integer", "minimum": 1},
+              "caption": {"type": "string"},
+              "status": {"enum": ["image_based_requires_ocr", "unresolved_manual_review"]},
+              "file_path": {"type": ["string", "null"]}
+            }
+          }
+        }
+      }
+    },
+    "figure_analysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "is_mock", "analysed"],
+      "properties": {
+        "mode": {"enum": ["mock", "real", "off"]},
+        "is_mock": {"type": ["boolean", "null"]},
+        "analysed": {"type": "integer", "minimum": 0}
+      }
+    },
+    "statistical_evaluation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["available", "outcome", "verdict", "explanation", "test_name", "p_value",
+                   "confidence_interval", "selection_rule", "is_temporary_input_schema", "entries"],
+      "properties": {
+        "available": {"type": "boolean", "description": "true only when a statistical review actually ran."},
+        "outcome": {"enum": ["reviewed", "experiment_failed", "invalid_input", "internal_error", null]},
+        "verdict": {
+          "enum": ["issues_found", "concerns", "no_issues_detected", "incomplete", "inconclusive", null],
+          "description": "Module 4 verdict vocabulary; null whenever no review ran. Never 'valid' or 'significant'."
+        },
+        "explanation": {"type": ["string", "null"]},
+        "test_name": {"type": ["string", "null"]},
+        "p_value": {"type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "REPORTED p-value, only when there is exactly one result."},
+        "confidence_interval": {"$ref": "#/$defs/interval"},
+        "selection_rule": {"type": "string"},
+        "is_temporary_input_schema": {"type": ["boolean", "null"]},
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "kind", "test_name", "p_value_reported", "p_value_operator",
+                         "p_value_recomputed", "confidence_interval", "confidence_level", "estimate",
+                         "effect_size", "effect_size_measure", "verdict", "explanation"],
+            "properties": {
+              "name": {"type": "string"},
+              "kind": {"enum": ["metric", "comparison", "unknown"]},
+              "test_name": {"type": ["string", "null"]},
+              "p_value_reported": {"type": ["number", "null"]},
+              "p_value_operator": {"enum": ["=", "<", "<=", ">", null]},
+              "p_value_recomputed": {"type": ["number", "null"]},
+              "confidence_interval": {"$ref": "#/$defs/interval"},
+              "confidence_level": {"type": ["number", "null"]},
+              "estimate": {"type": ["number", "null"]},
+              "effect_size": {"type": ["number", "null"], "description": "DERIVED Cohen's d / d_z (t-tests only)."},
+              "effect_size_measure": {"enum": ["cohens_d", "cohens_dz", null]},
+              "verdict": {"enum": ["issues_found", "concerns", "no_issues_detected", "inconclusive"]},
+              "explanation": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "processing_status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pdf_parsing", "figure_extraction", "figure_analysis", "statistical_critic"],
+      "properties": {
+        "pdf_parsing": {"$ref": "#/$defs/stageStatus"},
+        "figure_extraction": {"$ref": "#/$defs/stageStatus"},
+        "figure_analysis": {"$ref": "#/$defs/stageStatus"},
+        "statistical_critic": {"$ref": "#/$defs/stageStatus"}
+      }
+    },
+    "overall_status": {"enum": ["completed", "completed_with_errors", "failed", "nothing_requested"]},
+    "notes": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "stageStatus": {"enum": ["completed", "failed", "skipped", "not_requested"]},
+    "interval": {
+      "anyOf": [
+        {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+        {"type": "null"}
+      ],
+      "description": "[lower, upper] exactly as reported; null when not available."
+    }
+  }
+}
