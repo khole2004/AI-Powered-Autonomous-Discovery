@@ -1,0 +1,187 @@
+{
+    "job_id": "j-005",
+    "paper_id": "j-005",
+    "hypothesis_id": "h-005",
+    "status": "success",
+    "stdout": "ML_EXPERIMENT_RESULT:{\"run_id\": \"run-01-seed-42\", \"seed\": 42, \"execution_status\": \"success\", \"metrics\": {\"accuracy\": 0.9, \"precision\": 0.9023569023569024, \"recall\": 0.9, \"f1_score\": 0.899749373433584}, \"sample_size\": 30, \"execution_time\": 0.1555}\nML_EXPERIMENT_RESULT:{\"run_id\": \"run-02-seed-43\", \"seed\": 43, \"execution_status\": \"success\", \"metrics\": {\"accuracy\": 0.9666666666666667, \"precision\": 0.9696969696969697, \"recall\": 0.9666666666666667, \"f1_score\": 0.9665831244778613}, \"sample_size\": 30, \"execution_time\": 0.0931}\nML_EXPERIMENT_RESULT:{\"run_id\": \"run-03-seed-44\", \"seed\": 44, \"execution_status\": \"success\", \"metrics\": {\"accuracy\": 0.9666666666666667, \"precision\": 0.9696969696969697, \"recall\": 0.9666666666666667, \"f1_score\": 0.9665831244778613}, \"sample_size\": 30, \"execution_time\": 0.131}\n",
+    "stderr": "",
+    "exit_code": 0,
+    "duration_s": 22.033,
+    "attempts": 3,
+    "total_reward": 0.0,
+    "resource_usage": {
+        "peak_memory_bytes": 123312537,
+        "peak_cpu_percent": 68.97,
+        "resource_monitoring_available": true
+    },
+    "history": [
+        {
+            "run_id": "run-01-seed-42",
+            "seed": 42,
+            "execution_status": "success",
+            "metrics": {
+                "accuracy": 0.9,
+                "precision": 0.9023569023569024,
+                "recall": 0.9,
+                "f1_score": 0.899749373433584
+            },
+            "sample_size": 30,
+            "execution_time": 0.1555,
+            "status": "success"
+        },
+        {
+            "run_id": "run-02-seed-43",
+            "seed": 43,
+            "execution_status": "success",
+            "metrics": {
+                "accuracy": 0.9666666666666667,
+                "precision": 0.9696969696969697,
+                "recall": 0.9666666666666667,
+                "f1_score": 0.9665831244778613
+            },
+            "sample_size": 30,
+            "execution_time": 0.0931,
+            "status": "success"
+        },
+        {
+            "run_id": "run-03-seed-44",
+            "seed": 44,
+            "execution_status": "success",
+            "metrics": {
+                "accuracy": 0.9666666666666667,
+                "precision": 0.9696969696969697,
+                "recall": 0.9666666666666667,
+                "f1_score": 0.9665831244778613
+            },
+            "sample_size": 30,
+            "execution_time": 0.131,
+            "status": "success"
+        }
+    ],
+    "metrics": {
+        "accuracy": [
+            0.9,
+            0.9666666666666667,
+            0.9666666666666667
+        ],
+        "f1_score": [
+            0.899749373433584,
+            0.9665831244778613,
+            0.9665831244778613
+        ],
+        "precision": [
+            0.9023569023569024,
+            0.9696969696969697,
+            0.9696969696969697
+        ],
+        "recall": [
+            0.9,
+            0.9666666666666667,
+            0.9666666666666667
+        ],
+        "summary": {
+            "accuracy": {
+                "mean": 0.9444,
+                "std": 0.0314,
+                "values": [
+                    0.9,
+                    0.9666666666666667,
+                    0.9666666666666667
+                ],
+                "successful_runs": 3
+            },
+            "f1_score": {
+                "mean": 0.9443,
+                "std": 0.0315,
+                "values": [
+                    0.899749373433584,
+                    0.9665831244778613,
+                    0.9665831244778613
+                ],
+                "successful_runs": 3
+            },
+            "precision": {
+                "mean": 0.9473,
+                "std": 0.0317,
+                "values": [
+                    0.9023569023569024,
+                    0.9696969696969697,
+                    0.9696969696969697
+                ],
+                "successful_runs": 3
+            },
+            "recall": {
+                "mean": 0.9444,
+                "std": 0.0314,
+                "values": [
+                    0.9,
+                    0.9666666666666667,
+                    0.9666666666666667
+                ],
+                "successful_runs": 3
+            }
+        },
+        "runs": [
+            {
+                "run_id": "run-01-seed-42",
+                "seed": 42,
+                "execution_status": "success",
+                "metrics": {
+                    "accuracy": 0.9,
+                    "precision": 0.9023569023569024,
+                    "recall": 0.9,
+                    "f1_score": 0.899749373433584
+                },
+                "sample_size": 30,
+                "execution_time": 0.1555
+            },
+            {
+                "run_id": "run-02-seed-43",
+                "seed": 43,
+                "execution_status": "success",
+                "metrics": {
+                    "accuracy": 0.9666666666666667,
+                    "precision": 0.9696969696969697,
+                    "recall": 0.9666666666666667,
+                    "f1_score": 0.9665831244778613
+                },
+                "sample_size": 30,
+                "execution_time": 0.0931
+            },
+            {
+                "run_id": "run-03-seed-44",
+                "seed": 44,
+                "execution_status": "success",
+                "metrics": {
+                    "accuracy": 0.9666666666666667,
+                    "precision": 0.9696969696969697,
+                    "recall": 0.9666666666666667,
+                    "f1_score": 0.9665831244778613
+                },
+                "sample_size": 30,
+                "execution_time": 0.131
+            }
+        ],
+        "comparison_metadata": [],
+        "total_runs": 3,
+        "successful_runs": 3,
+        "sample_sizes": [
+            30,
+            30,
+            30
+        ],
+        "hypothesis_id": "h-005",
+        "resource_usage": {
+            "peak_memory_bytes": 123312537,
+            "peak_cpu_percent": 68.97,
+            "resource_monitoring_available": true
+        }
+    },
+    "artifacts": [
+        "outputs/j-005/metrics.json",
+        "outputs/j-005/metrics_accuracy.png",
+        "outputs/j-005/metrics_f1_score.png",
+        "outputs/j-005/metrics_precision.png",
+        "outputs/j-005/metrics_recall.png"
+    ]
+}

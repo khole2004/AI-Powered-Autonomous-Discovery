@@ -1,0 +1,38 @@
+name: Module 3 Tests
+
+on:
+  push:
+    branches:
+      - main
+      - integration/module3-module5
+
+  pull_request:
+    branches:
+      - main
+      - integration/module3-module5
+
+jobs:
+  test:
+    name: Run Module 3 Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest numpy pandas scipy scikit-learn matplotlib
+
+      - name: Build secure Docker sandbox
+        run: docker build -f src/sandbox/Dockerfile -t secure-sandbox .
+
+      - name: Run Module 3 test suite
+        run: python -m pytest tests/ Autonomous-Scientific-Agent/ -v

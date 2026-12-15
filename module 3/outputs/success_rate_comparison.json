@@ -1,0 +1,28 @@
+{
+    "total_tests": 3,
+    "baseline_successes": 0,
+    "fixer_successes": 3,
+    "baseline_success_rate_percent": 0.0,
+    "fixer_success_rate_percent": 100.0,
+    "improvement_percentage_points": 100.0,
+    "results": [
+        {
+            "test_name": "SyntaxError",
+            "baseline_success": false,
+            "fixer_success": true,
+            "fixer_attempts": 2
+        },
+        {
+            "test_name": "NameError",
+            "baseline_success": false,
+            "fixer_success": true,
+            "fixer_attempts": 2
+        },
+        {
+            "test_name": "ZeroDivisionError",
+            "baseline_success": false,
+            "fixer_success": true,
+            "fixer_attempts": 2
+        }
+    ]
+}

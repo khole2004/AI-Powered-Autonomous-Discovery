@@ -1,0 +1,39 @@
+{
+    "job_id": "cost-test-001",
+    "paper_id": "cost-test-001",
+    "hypothesis_id": null,
+    "status": "success",
+    "stdout": "Cost tracking integration test passed\n",
+    "stderr": "",
+    "exit_code": 0,
+    "duration_s": 0.614,
+    "attempts": 1,
+    "total_reward": 1.0,
+    "resource_usage": {
+        "peak_memory_bytes": 0,
+        "peak_cpu_percent": 0.0,
+        "resource_monitoring_available": false
+    },
+    "history": [
+        {
+            "attempt": 1,
+            "state": {
+                "error_type": "None",
+                "message": "",
+                "line_number": null
+            },
+            "action": "run_code",
+            "reward": 1.0,
+            "status": "success",
+            "execution_time": 0.6093,
+            "resource_usage": {
+                "peak_memory_bytes": null,
+                "peak_cpu_percent": null,
+                "resource_monitoring_available": false
+            },
+            "stop_reason": null
+        }
+    ],
+    "metrics": {},
+    "artifacts": []
+}
