@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "module5-handoff-v1",
+  "title": "Module 4 -> Module 5 hand-off, version 1 (PROPOSED)",
+  "description": "PROPOSED contract, pending explicit approval by the Module 5 owner. Built by src/module5_handoff_v1.py from Module 3's execution_result.json (+ <job_id>/metrics.json) and Module 4's Critic Agent. Exactly eight top-level fields. It exists ALONGSIDE the v0 hand-off (module5_handoff_schema.json, 'module4-to-module5-v0'), which is unchanged. The full CriticReport is validated separately against src/critic/schemas/module4_critic_report_schema.json (this validator does not follow references to other files).",
+  "type": "object",
+  "required": ["schema_version", "job_id", "paper_id", "paper_id_source", "hypothesis_id",
+               "execution_result", "raw_metrics", "critic_report"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": "module5-handoff-v1"},
+    "job_id": {"type": ["string", "null"], "description": "Module 3's job_id (or the caller's, when Module 3 supplied none). null when neither exists."},
+    "paper_id": {"type": ["string", "null"], "description": "Module 3's paper_id, or the caller's when Module 3 supplied none. Never derived from job_id; null when neither exists."},
+    "paper_id_source": {"enum": ["provided", null], "description": "'provided' when paper_id came from Module 3's input or the caller; null when paper_id is null. v1 never infers a paper_id."},
+    "hypothesis_id": {"type": ["string", "null"], "description": "Module 3's hypothesis_id; null when not supplied."},
+    "execution_result": {
+      "type": "object",
+      "description": "Module 3's execution record VERBATIM: every top-level field of execution_result.json except the identifiers (top-level fields here) and the run data ('history', 'metrics'), which are in raw_metrics. 'status' is Module 3's own word (e.g. 'success', 'timeout').",
+      "required": ["status"],
+      "properties": {
+        "status": {"type": ["string", "null"]},
+        "stdout": {"type": ["string", "null"]},
+        "stderr": {"type": ["string", "null"]},
+        "exit_code": {"type": ["integer", "null"], "description": "null for a timed-out job (Module 3's proposed timeout shape)."},
+        "duration_s": {"type": ["number", "null"], "minimum": 0},
+        "attempts": {"type": ["integer", "null"], "minimum": 0},
+        "total_reward": {"type": ["number", "null"]},
+        "artifacts": {"type": ["array", "object", "null"]}
+      },
+      "additionalProperties": true
+    },
+    "raw_metrics": {
+      "type": "object",
+      "required": ["source", "runs", "summary", "std_convention", "counts",
+                   "sample_size_per_run", "comparison_metadata", "comparison_metadata_checked"],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": "object",
+          "required": ["runs_source", "run_copies_checked", "metrics_schema_version"],
+          "additionalProperties": false,
+          "properties": {
+            "runs_source": {"type": ["string", "null"], "description": "The authoritative copy of the run records, e.g. 'execution_result.history'."},
+            "run_copies_checked": {"type": "array", "items": {"type": "string"}, "description": "Every copy of the run records that was found and verified identical; runs are never counted twice."},
+            "metrics_schema_version": {"type": ["string", "null"]}
+          }
+        },
+        "runs": {
+          "type": "array",
+          "description": "Every run record, including failed or timed-out runs (see status). Values are exactly as reported.",
+          "items": {
+            "type": "object",
+            "required": ["run_id", "seed", "status", "status_reported", "sample_size", "metrics"],
+            "additionalProperties": false,
+            "properties": {
+              "run_id": {"type": ["string", "integer", "null"]},
+              "seed": {"type": ["integer", "null"]},
+              "status": {"enum": ["completed", "failed", "timeout", null], "description": "Normalised status."},
+              "status_reported": {"type": ["string", "null"], "description": "Module 3's own word, e.g. 'success'."},
+              "sample_size": {"type": ["integer", "null"], "minimum": 0, "description": "Evaluation samples in this run. NOT the number of independent observations of a metric's mean."},
+              "metrics": {"type": "object", "additionalProperties": {"type": ["number", "null"]}}
+            }
+          }
+        },
+        "summary": {
+          "type": "object",
+          "description": "Per metric: mean and std AS REPORTED by Module 3 (never recomputed here), and the number of runs they summarise.",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["mean", "std", "successful_runs_reported"],
+            "additionalProperties": false,
+            "properties": {
+              "mean": {"type": ["number", "null"]},
+              "std": {"type": ["number", "null"], "minimum": 0},
+              "successful_runs_reported": {"type": ["integer", "null"], "minimum": 0}
+            }
+          }
+        },
+        "std_convention": {"type": ["string", "null"], "description": "Which standard deviation the reported std values match, e.g. 'population (ddof=0)'."},
+        "counts": {
+          "type": "object",
+          "required": ["total_runs_reported", "successful_runs_reported", "completed", "failed", "timeout"],
+          "additionalProperties": false,
+          "properties": {
+            "total_runs_reported": {"type": ["integer", "null"], "minimum": 0},
+            "successful_runs_reported": {"type": ["integer", "null"], "minimum": 0},
+            "completed": {"type": "integer", "minimum": 0},
+            "failed": {"type": "integer", "minimum": 0},
+            "timeout": {"type": "integer", "minimum": 0}
+          }
+        },
+        "sample_size_per_run": {"type": ["integer", "null"], "minimum": 0},
+        "comparison_metadata": {"type": ["array", "null"], "description": "VERBATIM from Module 3. [] = no comparison design; null = not supplied. Module 4 never invents comparisons."},
+        "comparison_metadata_checked": {"type": "boolean", "description": "true only when the comparisons were in a form the statistical checks understand and were checked."}
+      }
+    },
+    "critic_report": {
+      "description": "The Critic Report produced by Module 4's Critic Agent, VERBATIM (schema: module4_critic_report_schema.json). Its verdict uses Module 4's vocabulary (issues_found, concerns, no_issues_detected, inconclusive, incomplete) and is never converted to success/failure. null when no review ran (e.g. a failed or timed-out job: see execution_result.status).",
+      "anyOf": [
+        {"type": "null"},
+        {"type": "object",
+         "required": ["report_version", "job_id", "verdict", "summary", "entries", "notes", "generated_at"],
+         "properties": {
+           "verdict": {"enum": ["issues_found", "concerns", "no_issues_detected", "inconclusive", "incomplete"]}
+         }}
+      ]
+    }
+  }
+}

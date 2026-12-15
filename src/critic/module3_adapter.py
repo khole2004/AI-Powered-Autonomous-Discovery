@@ -938,8 +938,12 @@ def parse_module3_result(execution_result, metrics=None, sources=None,
     if unchecked:
         reasons = sorted({a["not_checked_reason"] for a in artifact_paths
                           if a["accessible"] is None})
+        # The paths themselves are NOT repeated here: they are in
+        # module3.artifact_paths, and an absolute path from another machine
+        # can contain a user name that must not spread into reports.
         notes.append(f"{len(unchecked)} artifact path(s) were kept as metadata "
-                     f"and NOT accessed ({'; '.join(reasons)}): {unchecked}")
+                     f"and NOT accessed ({'; '.join(reasons)}); see "
+                     "module3.artifact_paths.")
 
     # Is this input in a format that was verified on real Module 3 files?
     real_format = next((v for v in merged["schema_versions"].values()
@@ -960,6 +964,10 @@ def parse_module3_result(execution_result, metrics=None, sources=None,
         outside = (f"Run status(es) {unfinished_runs} present. Timed-out and failed "
                    "runs have NOT been verified against real Module 3 output: only "
                    "Module 3's proposed shape has been tested.")
+    elif merged["comparisons"]:
+        outside = ("comparison_metadata is not empty. Comparison data has NOT been "
+                   "verified against real Module 3 output: it was empty in the "
+                   "real files.")
     elif real_format is None:
         format_unverified = True
         outside = ("The input is not in a format seen in real Module 3 output "
