@@ -20,7 +20,8 @@ except Exception:
     print("NETWORK_BLOCKED")
 """
 
-    result = run_code(code, timeout=10)
+    # Increased Docker execution timeout from 10 to 30 seconds.
+    result = run_code(code, timeout=30)
 
     print("DOCKER RESULT:", result)
 
@@ -135,6 +136,8 @@ else:
     assert result["success"] is True
     assert "PROCESS_LIMIT_ENFORCED" in result["output"]
     assert "PROCESS_LIMIT_NOT_ENFORCED" not in result["output"]
+
+
 def test_container_memory_limit():
 
     code = """

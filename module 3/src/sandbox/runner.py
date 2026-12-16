@@ -138,6 +138,10 @@ def run_code(code, timeout=DEFAULT_TIMEOUT):
         code_file = Path(temp_dir) / "main.py"
         code_file.write_text(code, encoding="utf-8")
 
+        # Allow the non-root Docker user to access the mounted files.
+        code_file.chmod(0o644)
+        Path(temp_dir).chmod(0o755)
+
         container_name = f"sandbox-{uuid.uuid4().hex[:12]}"
 
         command = [
