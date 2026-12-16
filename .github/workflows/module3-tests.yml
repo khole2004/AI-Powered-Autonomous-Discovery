@@ -1,4 +1,4 @@
-name: Module 3 Tests
+name: Integrate Module 3 and add CI workflow
 
 on:
   push:
@@ -32,7 +32,7 @@ jobs:
           pip install pytest numpy pandas scipy scikit-learn matplotlib
 
       - name: Build secure Docker sandbox
-        run: docker build -f src/sandbox/Dockerfile -t secure-sandbox .
+        run: docker build -f "module 3/src/sandbox/Dockerfile" -t secure-sandbox "module 3"
 
       - name: Run Module 3 test suite
-        run: python -m pytest tests/ Autonomous-Scientific-Agent/ -v
+        run: python -m pytest "module 3/tests/" -v
