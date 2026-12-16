@@ -45,9 +45,10 @@ import contextlib
 import copy
 import io
 import json
+import re
 import traceback
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any, Callable
 
 from critic.critic_agent import CriticAgent
@@ -118,6 +119,118 @@ def _relative(path: str | None, base: Path) -> str | None:
         return Path(path).resolve().relative_to(base.resolve()).as_posix()
     except ValueError:
         return Path(path).as_posix()
+
+
+# ---------------------------------------------------------------------------
+# Shareable paths: no user names or machine folders in module4_output.json
+# ---------------------------------------------------------------------------
+#
+# Absolute paths reach the output from the caller (output_dir, input paths),
+# from the critic's artifact check (checked_as) and from Module 3 itself (its
+# metrics.json lists artifacts as absolute paths on Module 3's machine). All
+# of them are rewritten with string operations only - no path is opened or
+# resolved, so no external location is accessed:
+#   * inside the current working directory -> relative to it ("outputs/...");
+#   * elsewhere -> "<redacted>/" + the part from the last "outputs" folder on
+#     (Module 3's output layout), or else just the file name.
+# Nothing is invented: the kept part is always a suffix of the real path.
+# In any other text (error messages, notes) only the working-directory prefix
+# and the user-name folder of home paths are removed, case-insensitively;
+# other absolute paths there (e.g. E:\data\paper.pdf) are kept as written.
+# The paper text (document) is never rewritten.
+
+REDACTED = "<redacted>"
+_WINDOWS_ABSOLUTE = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
+_WINDOWS_HOME = re.compile(r"(?i)(\b[A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+)"
+                           r"([^\\/\s'\"<>]+)")
+_POSIX_HOME = re.compile(r"(?i)(/(?:home|Users)/)([^/\s'\"<>]+)")
+
+
+def _is_absolute_path(path: str) -> bool:
+    return bool(_WINDOWS_ABSOLUTE.match(path)) or path.startswith("/")
+
+
+def _shareable_path(path: Any) -> Any:
+    """An absolute path made safe to share; other values are returned as they are."""
+    if not isinstance(path, str) or not _is_absolute_path(path):
+        return path
+    pure: PurePath = (PureWindowsPath(path) if _WINDOWS_ABSOLUTE.match(path)
+                      else PurePosixPath(path))
+    try:
+        if type(pure) is type(PurePath(Path.cwd())):
+            return pure.relative_to(PurePath(Path.cwd())).as_posix()
+    except ValueError:
+        pass
+    parts = [p for p in pure.parts[1:] if p]
+    lowered = [p.lower() for p in parts]
+    if "outputs" in lowered:
+        start = len(lowered) - 1 - lowered[::-1].index("outputs")
+        return "/".join([REDACTED] + parts[start:])
+    return f"{REDACTED}/{pure.name}" if pure.name else REDACTED
+
+
+def _working_directory_prefix() -> re.Pattern:
+    """The working directory followed by a separator: any letter case, either slash."""
+    cwd = str(Path.cwd())
+    parts = [re.escape(part) for part in re.split(r"[\\/]+", cwd) if part]
+    lead = "/" if cwd.startswith("/") else ""
+    if len(parts) < (1 if lead else 2):      # a bare root ("/", "C:\") is never stripped
+        return re.compile(r"(?!)")
+    return re.compile(lead + r"[\\/]+".join(parts) + r"[\\/]+", re.IGNORECASE)
+
+
+def _shareable_text(text: str) -> str:
+    """
+    Inside free text (error messages, notes): remove the working-directory
+    prefix and replace the user-name folder of home paths (C:\\Users\\<name>,
+    /home/<name>, /Users/<name>) with "<redacted>" - all case-insensitively.
+    Other absolute paths in free text (e.g. E:\\data\\paper.pdf) are kept.
+    """
+    text = _working_directory_prefix().sub("", text)
+    text = _WINDOWS_HOME.sub(lambda m: m.group(1) + REDACTED, text)
+    return _POSIX_HOME.sub(lambda m: m.group(1) + REDACTED, text)
+
+
+def _shareable_strings(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _shareable_strings(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_shareable_strings(v) for v in value]
+    if isinstance(value, str):
+        return _shareable_text(value)
+    return value
+
+
+def _make_shareable(output: dict) -> dict:
+    """Rewrite the known path fields, then clean paths inside any other text."""
+    output["output_dir"] = _shareable_path(output["output_dir"])
+    inputs = output["inputs"]
+    inputs["pdf_path"] = _shareable_path(inputs["pdf_path"])
+    inputs["execution_result_source"] = _shareable_path(inputs["execution_result_source"])
+    critic = output.get("critic")
+    if critic:
+        if isinstance(critic.get("source"), str):
+            critic["source"] = " + ".join(_shareable_path(part)
+                                          for part in critic["source"].split(" + "))
+        module3 = critic.get("module3") or {}
+        artifacts = module3.get("artifacts")
+        if artifacts is not None:
+            module3["artifacts"] = _map_strings(artifacts, _shareable_path)
+        for record in module3.get("artifact_paths") or []:
+            record["path"] = _shareable_path(record.get("path"))
+            record["checked_as"] = _shareable_path(record.get("checked_as"))
+    for key, value in output.items():                  # key order unchanged
+        if key != "document":
+            output[key] = _shareable_strings(value)
+    return output
+
+
+def _map_strings(value: Any, function: Callable) -> Any:
+    if isinstance(value, dict):
+        return {k: _map_strings(v, function) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_map_strings(v, function) for v in value]
+    return function(value) if isinstance(value, str) else value
 
 
 # ---------------------------------------------------------------------------
@@ -320,7 +433,11 @@ def run_module4(pdf_path=None, execution_result=None, output_dir="module4_output
                       available) or "off".
     vlm               optional ready-made client (tests / custom setups).
     critic_settings   alpha, target_effect, target_power, min_sample.
-    save              write module4_output.json and module5_handoff.json.
+    save              write module4_output.json and module5_handoff.json (v0).
+
+    Absolute paths in the result (output folder, inputs, Module 3 artifact
+    paths) are made shareable first: relative to the working directory, or
+    "<redacted>/..." keeping only the real file part (see _shareable_path).
 
     Never raises for bad input: each stage reports its own status/errors.
     Raises ValueError only for an unknown `vlm_mode` (a programming mistake).
@@ -385,7 +502,7 @@ def run_module4(pdf_path=None, execution_result=None, output_dir="module4_output
         "paper_id": resolved_paper,
         "paper_id_source": paper_source,
         "generated_at": generated_at,
-        "output_dir": out_dir.as_posix(),   # as given; file paths are relative to it
+        "output_dir": out_dir.as_posix(),   # as given (made shareable below); file paths are relative to it
         "inputs": {"pdf_path": str(pdf) if pdf else None,
                    "paper_id": paper_id or None,
                    "execution_result_source": exec_source,
@@ -403,6 +520,7 @@ def run_module4(pdf_path=None, execution_result=None, output_dir="module4_output
         },
         "notes": _notes(analysis, critic) + id_notes,
     }
+    _make_shareable(output)   # no user names / machine folders in the shared file
     if save:
         save_json(output, out_dir / OUTPUT_FILE_NAME)
         save_json(build_module5_handoff(output), out_dir / HANDOFF_FILE_NAME)

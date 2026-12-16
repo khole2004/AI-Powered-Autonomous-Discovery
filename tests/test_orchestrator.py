@@ -17,14 +17,17 @@ import contextlib
 import copy
 import io
 import json
+import os
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from unittest import mock
 
 import pdf_fixtures as fx  # also puts src/ on sys.path
 
 import generate_module4_samples as gen
 import module4_orchestrator as orch
+from critic.critic_agent import CriticAgent
 from multimodal import vlm_client as vc
 from schema_validator import load_schema, validate
 from test_vlm_client import FULL_ANALYSIS, StubOllama, free_port_with_nothing_listening
@@ -382,6 +385,127 @@ class TestRealModeAgainstFakeServer(TempDir):
         self.assertEqual(image["description"], FULL_ANALYSIS["figure_summary"])
         self.assertEqual(image["description_source"], "vlm:llava")
         check_schemas(self, output)
+
+
+ACTUAL = fx.PROJECT_ROOT / "tests" / "fixtures" / "module3_actual" / "outputs"
+
+
+class TestShareablePaths(TempDir):
+    """module4_output.json must not carry user names or machine folders."""
+
+    USER = "someone-else"
+
+    def _module3_files_with_absolute_paths(self):
+        # Module 3's real metrics.json lists its artifacts as absolute paths on
+        # its own machine (normalised in the committed fixture); put that shape back.
+        outputs = self.dir / "outputs"
+        (outputs / "j-005").mkdir(parents=True)
+        execution = outputs / "execution_result.json"
+        execution.write_bytes((ACTUAL / "execution_result.json").read_bytes())
+        metrics = json.loads((ACTUAL / "j-005" / "metrics.json").read_text(encoding="utf-8"))
+        root = f"C:\\Users\\{self.USER}\\New folder\\agent\\"
+        metrics["artifacts"] = [root + p.replace("/", "\\") for p in metrics["artifacts"]]
+        metrics_file = outputs / "j-005" / "metrics.json"
+        metrics_file.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+        return execution, metrics_file, metrics["artifacts"]
+
+    def test_absolute_paths_are_redacted_in_the_shared_files(self):
+        execution, metrics_file, absolute = self._module3_files_with_absolute_paths()
+        metrics_before = metrics_file.read_bytes()
+        out = self.dir / "outputs" / "j-005"
+        output = run(execution_result=execution, module3_metrics=metrics_file,
+                     output_dir=out, vlm_mode="off")
+        check_schemas(self, output)
+        saved = (out / orch.OUTPUT_FILE_NAME).read_text(encoding="utf-8")
+        handoff = (out / orch.HANDOFF_FILE_NAME).read_text(encoding="utf-8")
+        for text in (saved, handoff, json.dumps(output)):
+            self.assertNotIn(self.USER, text)
+            self.assertNotIn(str(self.dir), text)
+            self.assertNotIn(self.dir.as_posix(), text)
+        self.assertEqual(metrics_file.read_bytes(), metrics_before)   # input untouched
+
+        module3 = output["critic"]["module3"]
+        expected = ["<redacted>/" + p.split("\\agent\\")[1].replace("\\", "/") for p in absolute]
+        self.assertEqual(module3["artifacts"]["metrics"], expected)
+        self.assertTrue(all(p.startswith("<redacted>/outputs/j-005/") for p in expected))
+        for record in module3["artifact_paths"]:
+            self.assertFalse(orch._is_absolute_path(record["path"]), record)
+            if record["checked_as"]:
+                self.assertFalse(orch._is_absolute_path(record["checked_as"]), record)
+            if record["source"] == "metrics":             # still reported as never accessed
+                self.assertEqual((record["path_kind"], record["accessible"]), ("absolute", None))
+        self.assertEqual(output["output_dir"], "<redacted>/outputs/j-005")
+        self.assertEqual(output["inputs"]["execution_result_source"],
+                         "<redacted>/outputs/execution_result.json")
+
+        # Only paths change: ids, runs and the CriticReport are the real ones.
+        self.assertEqual((output["job_id"], output["paper_id"], module3["hypothesis_id"]),
+                         ("j-005", "j-005", "h-005"))
+        self.assertEqual([(r["run_id"], r["seed"], r["sample_size"]) for r in module3["runs"]],
+                         [("run-01-seed-42", 42, 30), ("run-02-seed-43", 43, 30),
+                          ("run-03-seed-44", 44, 30)])
+        direct = CriticAgent().review(execution, metrics=metrics_file, generated_at=FIXED_TIME)
+        self.assertEqual(output["critic"]["critic_report"],
+                         json.loads(json.dumps(direct["critic_report"])))
+        self.assertEqual(output["critic"]["verdict"], "inconclusive")
+
+    def test_path_rules(self):
+        cases = {
+            None: None,
+            "outputs/j-005/metrics.json": "outputs/j-005/metrics.json",
+            "in-memory object": "in-memory object",
+            str(Path.cwd() / "outputs" / "j-005" / "metrics.json"): "outputs/j-005/metrics.json",
+            "C:\\Users\\bob\\x\\outputs\\j-1\\a.png": "<redacted>/outputs/j-1/a.png",
+            "/home/bob/proj/outputs/j-1/metrics.json": "<redacted>/outputs/j-1/metrics.json",
+            "/Users/bob/Desktop/paper.pdf": "<redacted>/paper.pdf",
+            "C:\\": "<redacted>",
+        }
+        for given, expected in cases.items():
+            with self.subTest(path=given):
+                self.assertEqual(orch._shareable_path(given), expected)
+        self.assertEqual(orch._shareable_text("PDF not found: C:\\Users\\bob\\a.pdf"),
+                         "PDF not found: C:\\Users\\<redacted>\\a.pdf")
+        self.assertEqual(orch._shareable_text("see /home/bob/a.pdf"), "see /home/<redacted>/a.pdf")
+
+    def test_free_text_redaction_ignores_letter_case(self):
+        # Regression: user names and the working directory in any letter case.
+        for given, expected in {
+            "PDF not found: C:\\Users\\Bob\\a.pdf": "PDF not found: C:\\Users\\<redacted>\\a.pdf",
+            "PDF not found: c:\\users\\BOB\\a.pdf": "PDF not found: c:\\users\\<redacted>\\a.pdf",
+            "at C:/USERS/bob/x.py": "at C:/USERS/<redacted>/x.py",
+            "see /HOME/Bob/a.pdf": "see /HOME/<redacted>/a.pdf",
+            "see /users/BOB/a.pdf": "see /users/<redacted>/a.pdf",
+        }.items():
+            with self.subTest(text=given):
+                self.assertEqual(orch._shareable_text(given), expected)
+        cwd = str(Path.cwd())
+        for variant in (cwd.upper(), cwd.lower(), cwd.swapcase(), cwd.replace("\\", "/").swapcase()):
+            with self.subTest(cwd=variant):
+                cleaned = orch._shareable_text(f"error in {variant}{os.sep}src{os.sep}x.py")
+                self.assertNotIn(variant, cleaned)
+                self.assertTrue(cleaned.replace("\\", "/").endswith("error in src/x.py"), cleaned)
+
+    def test_unrelated_absolute_paths_in_free_text_are_kept(self):
+        # Only the working directory and home user names are removed from text;
+        # other absolute paths stay as written (no claim that all are removed).
+        for text in ("PDF not found: E:\\data\\paper.pdf", "read /srv/data/paper.pdf"):
+            with self.subTest(text=text):
+                self.assertEqual(orch._shareable_text(text), text)
+        # Path FIELDS are different: there every absolute path is rewritten.
+        self.assertEqual(orch._shareable_path("E:\\data\\paper.pdf"), "<redacted>/paper.pdf")
+
+    def test_a_root_working_directory_strips_nothing(self):
+        text = "PDF not found: C:\\Users\\Bob\\a.pdf"
+        for root in (PureWindowsPath("C:\\"), PurePosixPath("/")):
+            with self.subTest(root=str(root)), mock.patch.object(orch.Path, "cwd", return_value=root):
+                self.assertEqual(orch._shareable_text(text),
+                                 "PDF not found: C:\\Users\\<redacted>\\a.pdf")
+
+    def test_paper_text_is_not_rewritten(self):
+        pdf = fx.make_text_pdf(self.dir / "p.pdf", ["Data in /home/alice/data was used."])
+        output = run(pdf_path=pdf, output_dir=self.dir / "out", vlm_mode="off")
+        self.assertIn("/home/alice/data", json.dumps(output["document"]))
+        self.assertEqual(output["inputs"]["pdf_path"], "<redacted>/p.pdf")
 
 
 class TestCommandLine(TempDir):

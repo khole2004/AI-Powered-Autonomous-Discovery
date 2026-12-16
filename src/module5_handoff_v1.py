@@ -42,7 +42,7 @@ Rules
   own "artifacts" verbatim (relative in Module 3's real output); the
   absolute paths in metrics.json stay out of the hand-off.
 
-Command line (writes <out-root>/<job_id>/module5_handoff.json):
+Command line (writes <out-root>/<job_id>/module5_handoff_v1.json):
 
     python src/module5_handoff_v1.py outputs/execution_result.json \\
         [--metrics outputs/j-005/metrics.json] [--paper-id ID] \\
@@ -66,7 +66,9 @@ SCHEMA_VERSION = "module5-handoff-v1"
 TOP_LEVEL_FIELDS = ("schema_version", "job_id", "paper_id", "paper_id_source",
                     "hypothesis_id", "execution_result", "raw_metrics",
                     "critic_report")
-HANDOFF_FILE_NAME = "module5_handoff.json"
+# Its own file name, so it never replaces the v0 hand-off
+# (module5_handoff.json), which Module 5's current reader expects.
+HANDOFF_FILE_NAME = "module5_handoff_v1.json"
 SCHEMA_PATH = Path(__file__).resolve().parent / "schemas" / "module5_handoff_v1_schema.json"
 CRITIC_SCHEMA_PATH = (Path(__file__).resolve().parent / "critic" / "schemas"
                       / "module4_critic_report_schema.json")
@@ -202,7 +204,7 @@ def output_path(out_root, job_id) -> Path:
 
 
 def write_handoff_v1(handoff: dict, out_root="outputs", overwrite=False) -> Path:
-    """Validate, then write <out_root>/<job_id>/module5_handoff.json."""
+    """Validate, then write <out_root>/<job_id>/module5_handoff_v1.json."""
     errors = validate_handoff_v1(handoff)
     if errors:
         raise HandoffError("The hand-off is not valid, nothing was written: "
@@ -227,7 +229,7 @@ def main(argv=None) -> int:
     parser.add_argument("--paper-id", default=None,
                         help="only when Module 3 supplies none")
     parser.add_argument("--out-root", default="outputs",
-                        help="writes <out-root>/<job_id>/module5_handoff.json")
+                        help="writes <out-root>/<job_id>/module5_handoff_v1.json")
     parser.add_argument("--overwrite", action="store_true",
                         help="replace an existing hand-off file")
     args = parser.parse_args(argv)

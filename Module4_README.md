@@ -289,13 +289,36 @@ output = run_module4("paper.pdf", "result.json", "module4_output", vlm_mode="moc
 ```
 module4_output/
   module4_output.json         combined output (schema: src/schemas/module4_output_schema.json)
-  module5_handoff.json        for Module 5     (schema: src/schemas/module5_handoff_schema.json)
+  module5_handoff.json        for Module 5, v0 (schema: src/schemas/module5_handoff_schema.json)
+  module5_handoff_v1.json     PROPOSED v1, only if written by src/module5_handoff_v1.py (§11)
   figures/embedded/           raw embedded images
   figures/regions/            rendered figure crops
   tables_requiring_ocr/       crops of image-based tables (only if any)
 ```
 
 All file paths inside both JSON files are **relative to this folder**.
+
+**Shareable paths.** Before `module4_output.json` is saved (and returned),
+paths are cleaned with string operations only, so no path is opened. The
+exact guarantee:
+
+- **Path fields** (`output_dir`, `inputs.pdf_path`,
+  `inputs.execution_result_source`, the critic's `source`, Module 3's
+  `artifacts` and `artifact_paths[].path` / `checked_as`): **every** absolute
+  path is rewritten. Inside the working directory it becomes relative to it
+  (`outputs/j-005/...`); otherwise it becomes `<redacted>/` followed by the
+  real part from the last `outputs` folder on (Module 3's layout), or just
+  the file name.
+- **All other text** (error messages, notes, logs): only two things are
+  removed, ignoring letter case and slash direction: the working-directory
+  prefix, and the user-name folder of home paths (`C:\Users\<name>`,
+  `/home/<name>`, `/Users/<name>` become `<redacted>`). **Other absolute
+  paths in text are kept as written**, e.g. `PDF not found: E:\data\paper.pdf`.
+  So the file is free of user names in home paths, not of every absolute path.
+- **The paper text** (`document`) is never rewritten.
+
+Nothing is invented: a kept part is always the end of the real path, and
+the Module 3 input files are not changed.
 
 ## 7. JSON outputs and schemas
 
@@ -503,7 +526,9 @@ python src/module4_orchestrator.py --pdf paper.pdf \
   accessed, not even checked for existence (`accessible: null`, with a
   `not_checked_reason`), and neither is a relative path that would leave the
   artifact folder (`../`). Only a relative path inside the artifact folder is
-  checked for existence; no artifact is ever opened. In the **committed fixture** only, those absolute paths (which
+  checked for existence; no artifact is ever opened. In `module4_output.json`
+  the absolute ones are written as `<redacted>/outputs/j-005/<file>` (§6,
+  "Shareable paths"). In the **committed fixture** only, those absolute paths (which
   contain the developer's user name) were replaced with the relative form;
   see `tests/fixtures/module3_actual/README.md`. The four plots were not
   shared, and no test needs any artifact file to exist.
@@ -598,13 +623,13 @@ contradicts Module 3's is refused; a missing `job_id` is refused.
 
 ```bash
 python src/module5_handoff_v1.py outputs/execution_result.json --out-root outputs
-# -> outputs/<job_id>/module5_handoff.json  (validated before writing; never
-#    overwrites an existing file unless --overwrite is given)
+# -> outputs/<job_id>/module5_handoff_v1.json  (validated before writing;
+#    never overwrites an existing file unless --overwrite is given)
 ```
 
-Note: v1 and the orchestrator's v0 use the same file name. Writing v1 into
-the orchestrator's output folder replaces v0 there (only with `--overwrite`),
-and `module4_output.json` then still names the v0 file.
+v1 has its own file name, so it never replaces the v0 hand-off. One job
+folder can hold both: `module5_handoff.json` (v0, read by Module 5 today,
+named in `module4_output.json`) and `module5_handoff_v1.json` (proposed).
 
 ### v0 hand-off
 

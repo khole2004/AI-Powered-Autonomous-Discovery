@@ -284,10 +284,10 @@ class TestComparisonData(unittest.TestCase):
 
 class TestWritingAndCommandLine(unittest.TestCase):
 
-    def test_writes_outputs_job_id_module5_handoff(self):
+    def test_writes_outputs_job_id_module5_handoff_v1(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = v1.write_handoff_v1(build(), tmp)
-            self.assertEqual(path, Path(tmp) / "j-005" / "module5_handoff.json")
+            self.assertEqual(path, Path(tmp) / "j-005" / "module5_handoff_v1.json")
             written = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(v1.validate_handoff_v1(written), [])
             with self.assertRaises(v1.HandoffError):          # no silent overwrite
@@ -314,7 +314,7 @@ class TestWritingAndCommandLine(unittest.TestCase):
                 code = v1.main([str(ACTUAL_EXEC), "--out-root", tmp])
             self.assertEqual(code, 0, buffer.getvalue())
             self.assertIn("(found automatically)", buffer.getvalue())
-            written = json.loads((Path(tmp) / "j-005" / "module5_handoff.json")
+            written = json.loads((Path(tmp) / "j-005" / "module5_handoff_v1.json")
                                  .read_text(encoding="utf-8"))
         self.assertEqual(len(written["raw_metrics"]["runs"]), 3)
         self.assertEqual(written["critic_report"]["verdict"], "inconclusive")
@@ -339,6 +339,23 @@ class TestWritingAndCommandLine(unittest.TestCase):
         v0_schema = load_schema(fx.SRC_DIR / "schemas" / "module5_handoff_schema.json")
         self.assertEqual(validate(v0, v0_schema), [])
         self.assertEqual(orch.HANDOFF_VERSION, "module4-to-module5-v0")
+
+    def test_v1_and_v0_files_live_side_by_side(self):
+        # v0 keeps module5_handoff.json (Module 5's reader); v1 never replaces it.
+        self.assertEqual(orch.HANDOFF_FILE_NAME, "module5_handoff.json")
+        self.assertNotEqual(v1.HANDOFF_FILE_NAME, orch.HANDOFF_FILE_NAME)
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            out = Path(tmp) / "j-005"
+            orch.run_module4(output_dir=out, generated_at=FIXED,
+                             execution_result=ACTUAL_EXEC, module3_metrics=ACTUAL_METRICS)
+            v0_before = (out / orch.HANDOFF_FILE_NAME).read_bytes()
+            path = v1.write_handoff_v1(build(), tmp)
+            self.assertEqual(path, out / "module5_handoff_v1.json")
+            self.assertEqual((out / orch.HANDOFF_FILE_NAME).read_bytes(), v0_before)
+            v0 = json.loads(v0_before.decode("utf-8"))
+            self.assertEqual(v0["handoff_version"], "module4-to-module5-v0")
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["schema_version"],
+                             "module5-handoff-v1")
 
 
 if __name__ == "__main__":
