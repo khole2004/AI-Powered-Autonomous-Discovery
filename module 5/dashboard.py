@@ -51,14 +51,17 @@ def load_log_events(file_path):
     return events
 
 
+# Load data
 data = load_json_file(folder / "synthesis_output.json")
 evaluation = load_json_file(folder / "evaluation_output.json")
+
 
 # Dashboard title
 st.title("🔬 Research Synthesis Dashboard")
 st.write("AI-Powered Autonomous Discovery System")
 
 st.divider()
+
 
 # Research Paper Overview
 st.header("Research Paper Overview")
@@ -75,6 +78,7 @@ with col1:
 with col2:
     st.metric("Total Tables", summary.get("total_tables", 0))
 
+
 # Images and Tables Chart
 st.subheader("Images and Tables Analysis")
 
@@ -85,9 +89,11 @@ chart_data = {
 
 st.bar_chart(chart_data)
 
+
 # Research Content
 st.subheader("Research Content")
 st.write(summary.get("text", "No research content available"))
+
 
 # Statistical Evaluation
 st.divider()
@@ -99,16 +105,20 @@ st.write("P-value:", evaluation.get("p_value"))
 st.write("Confidence Interval:", evaluation.get("confidence_interval"))
 st.write("Verdict:", evaluation.get("verdict"))
 
+
+# Missing Fields
 st.subheader("Missing Fields")
 
 missing_fields = evaluation.get("missing_fields", [])
 
 if missing_fields:
     st.warning("Missing evaluation information:")
+
     for field in missing_fields:
         st.write("- ", field)
 else:
     st.success("All evaluation fields are available.")
+
 
 # Evaluation Status Chart
 st.divider()
@@ -124,13 +134,15 @@ status_data = {
 
 st.bar_chart(status_data)
 
-# Logs Dashboard
+
+# Execution Logs Dashboard
 st.divider()
 st.header("📋 Execution Logs Dashboard")
 
 log_events = load_log_events(logs_file)
 
 if log_events:
+
     st.caption("Sample log events for dashboard testing.")
 
     col1, col2, col3 = st.columns(3)
@@ -150,11 +162,13 @@ if log_events:
             len(set(event.get("action", "Unknown") for event in log_events))
         )
 
+    # Log Events Table
     st.subheader("Log Events Table")
 
     log_dataframe = pd.DataFrame(log_events)
     st.dataframe(log_dataframe, use_container_width=True)
 
+    # Event Details
     st.subheader("Event Details")
 
     for event in log_events:
@@ -163,17 +177,20 @@ if log_events:
         ):
             st.json(event)
 
+    # Download Log Events
     st.download_button(
         label="Download Log Events",
         data="\n".join(
             json.dumps(event) for event in log_events
         ),
         file_name="log_events.jsonl",
-        mime="application/jsonl"
+        mime="application/jsonl",
+        key="download_log_events"
     )
 
 else:
     st.info("No log events found. Please add events to sample_logs.jsonl.")
+
 
 # Download Reports
 st.divider()
@@ -186,7 +203,8 @@ with col1:
         label="Download Synthesis Report",
         data=json.dumps(data, indent=4),
         file_name="synthesis_report.json",
-        mime="application/json"
+        mime="application/json",
+        key="download_synthesis_report"
     )
 
 with col2:
@@ -194,5 +212,6 @@ with col2:
         label="Download Evaluation Report",
         data=json.dumps(evaluation, indent=4),
         file_name="evaluation_report.json",
-        mime="application/json"
+        mime="application/json",
+        key="download_evaluation_report"
     )
