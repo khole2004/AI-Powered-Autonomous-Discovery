@@ -35,4 +35,5 @@ jobs:
         run: docker build -f "module 3/src/sandbox/Dockerfile" -t secure-sandbox "module 3"
 
       - name: Run Module 3 test suite
-        run: python -m pytest "module 3/tests/" -v
+        working-directory: "module 3"
+        run: python -m pytest tests/ -v
