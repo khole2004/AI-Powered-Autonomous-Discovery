@@ -1,11 +1,15 @@
 """
-Tests for src/module5_handoff_v1.py - the PROPOSED "module5-handoff-v1".
+Tests for src/module5_handoff_v1.py - "module5-handoff-v1", nine fields,
+agreed with Module 5 and pending integration testing.
 
 The integration tests use the ACTUAL successful Module 3 output of job j-005
 (tests/fixtures/module3_actual/, the committed copy: its absolute artifact
 paths were normalised, see that folder's README). Edge cases (missing ids,
-timeouts, comparison data) are in-memory variants of those real files and
-are labelled as such. The v0 hand-off is checked to be unchanged.
+timeouts, comparison data, other verdicts) are in-memory variants of those
+real files and are labelled as such. extracted_content is checked against
+the v0 hand-off built from the same module4_output.json (j-005 has no PDF;
+the PDF case uses the generated test paper). The v0 hand-off is checked to
+be unchanged.
 
 Run from the project root:
 
@@ -21,7 +25,9 @@ import unittest
 from pathlib import Path
 
 import pdf_fixtures as fx  # also puts src/ on sys.path
+from unittest import mock
 
+import generate_module4_samples as gen
 import module5_handoff_v1 as v1
 import module4_orchestrator as orch
 from critic.critic_agent import CriticAgent
@@ -59,10 +65,16 @@ class TestActualJ005(unittest.TestCase):
                                                   generated_at=FIXED)
         cls.execution, cls.metrics = load_actual()
 
-    def test_exactly_the_eight_fields_in_order(self):
+    def test_exactly_the_nine_fields_in_order(self):
         self.assertEqual(tuple(self.handoff), v1.TOP_LEVEL_FIELDS)
-        self.assertEqual(len(v1.TOP_LEVEL_FIELDS), 8)
+        self.assertEqual(len(v1.TOP_LEVEL_FIELDS), 9)
+        self.assertEqual(v1.TOP_LEVEL_FIELDS[-1], "extracted_content")
+        self.assertEqual(V1_SCHEMA["required"], list(v1.TOP_LEVEL_FIELDS))
         self.assertEqual(self.handoff["schema_version"], "module5-handoff-v1")
+
+    def test_no_pdf_for_j005_so_extracted_content_is_unavailable(self):
+        # The real j-005 files name no PDF; nothing is filled in.
+        self.assertEqual(self.handoff["extracted_content"], v1.empty_extracted_content())
 
     def test_valid_against_v1_schema_and_critic_report_schema(self):
         self.assertEqual(v1.validate_handoff_v1(self.handoff), [])
@@ -171,6 +183,13 @@ class TestIdentifiers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(v1.HandoffError):
             v1.write_handoff_v1(h, tmp)
 
+    def test_schema_requires_a_non_empty_job_id(self):
+        for bad in (None, "", 5):
+            with self.subTest(job_id=bad):
+                h = build()
+                h["job_id"] = bad
+                self.assertTrue(validate(json.loads(json.dumps(h)), V1_SCHEMA))
+
     def test_caller_paper_id_used_only_when_module3_has_none(self):
         del self.execution["paper_id"], self.metrics["paper_id"]
         h = build(self.execution, self.metrics, paper_id="paper-17")
@@ -189,7 +208,8 @@ class TestIdentifiers(unittest.TestCase):
 
 
 # ===========================================================================
-# Verdicts (null / inconclusive) - PROPOSED timeout shape, not real output
+# Verdicts - null (PROPOSED timeout shape), inconclusive (real), the others
+# via in-memory comparison data or a stub agent (no real output gives them)
 # ===========================================================================
 
 class TestVerdicts(unittest.TestCase):
@@ -219,6 +239,42 @@ class TestVerdicts(unittest.TestCase):
         h = build()
         h["critic_report"]["verdict"] = "success"
         self.assertTrue(v1.validate_handoff_v1(h))
+
+    def test_every_verdict_passes_through_exactly(self):
+        # The real j-005 review gives inconclusive (or null when no review ran).
+        # A stub agent hands the builder each other Module 4 verdict, to show
+        # that none is converted; the report is copied unchanged.
+        real = CriticAgent().review(self.execution, metrics=self.metrics, generated_at=FIXED)
+        for verdict in ("issues_found", "concerns", "no_issues_detected",
+                        "inconclusive", "incomplete"):
+            with self.subTest(verdict=verdict):
+                result = copy.deepcopy(real)
+                result["verdict"] = result["critic_report"]["verdict"] = verdict
+                agent = mock.Mock()
+                agent.review.return_value = result
+                h = build(self.execution, self.metrics, agent=agent)
+                self.assertEqual(h["critic_report"]["verdict"], verdict)
+                self.assertEqual(h["critic_report"], result["critic_report"])
+                self.assertEqual(v1.validate_handoff_v1(h), [])
+
+    def test_verdicts_from_real_checks_are_unchanged(self):
+        # In-memory comparison data in a form the checks understand (no real
+        # Module 3 comparison output exists): the critic's own verdicts pass
+        # through. p=0.0328 matches t=3.2/df=4 (low power -> concerns);
+        # p=0.20 does not (-> issues_found).
+        for expected, p_value in (("concerns", 0.0328), ("issues_found", 0.20)):
+            with self.subTest(expected=expected):
+                execution, metrics = load_actual()
+                comparison = dict(name="a_vs_b", test="welch_t", statistic=3.2, df=4.0,
+                                  p_value=p_value, tails=2, n_a=3, n_b=3)
+                execution["metrics"]["comparison_metadata"] = [comparison]
+                metrics["comparison_metadata"] = [comparison]
+                h = build(execution, metrics)
+                direct = CriticAgent().review(execution, metrics=metrics, generated_at=FIXED)
+                self.assertEqual(h["critic_report"]["verdict"], expected)
+                self.assertEqual(json.loads(json.dumps(h["critic_report"])),
+                                 json.loads(json.dumps(direct["critic_report"])))
+                self.assertEqual(v1.validate_handoff_v1(h), [])
 
     def test_run_level_timeout_is_counted_not_hidden(self):
         for runs in (self.execution["history"], self.execution["metrics"]["runs"],
@@ -276,6 +332,210 @@ class TestComparisonData(unittest.TestCase):
         h["critic_report"]["entries"][0]["effect_size"] = {"value": 0.8}
         self.assertTrue(any("comparison_metadata is empty" in e
                             for e in v1.validate_handoff_v1(h)))
+
+
+# ===========================================================================
+# extracted_content - v0's structure, from module4_output.json of the job
+# ===========================================================================
+
+class TestExtractedContent(unittest.TestCase):
+
+    KEYS = ("available", "text", "page_count", "pages", "images", "tables",
+            "tables_requiring_review")
+
+    def _module4_run(self, out, **kwargs):
+        """The orchestrator on the real j-005 files (plus kwargs) -> out/."""
+        with contextlib.redirect_stdout(io.StringIO()):
+            orch.run_module4(output_dir=out, generated_at=FIXED, execution_result=ACTUAL_EXEC,
+                             module3_metrics=ACTUAL_METRICS, **kwargs)
+        return (out / orch.OUTPUT_FILE_NAME,
+                json.loads((out / orch.HANDOFF_FILE_NAME).read_text(encoding="utf-8")))
+
+    def test_without_module4_output_nothing_is_available(self):
+        content = build()["extracted_content"]
+        self.assertEqual(tuple(content), self.KEYS)
+        self.assertEqual(content, {"available": False, "text": None, "page_count": None,
+                                   "pages": [], "images": [], "tables": [],
+                                   "tables_requiring_review": []})
+
+    def test_actual_j005_module4_output_without_a_pdf_matches_v0(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            module4_output, v0 = self._module4_run(Path(tmp) / "j-005", vlm_mode="off")
+            h = build(module4_output=module4_output)
+        self.assertEqual(h["extracted_content"], v0["extracted_content"])
+        self.assertEqual(h["extracted_content"], v1.empty_extracted_content())
+        self.assertEqual(v1.validate_handoff_v1(h), [])
+
+    def test_pdf_content_is_exactly_v0s_for_the_same_module4_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "paper").mkdir()
+            pdf, _ = gen.build_sample_inputs(Path(tmp) / "paper")
+            out = Path(tmp) / "j-005"
+            module4_output, v0 = self._module4_run(out, pdf_path=pdf, vlm_mode="mock")
+            h = build(module4_output=module4_output)
+            content = h["extracted_content"]
+            self.assertEqual(content, v0["extracted_content"])
+            self.assertTrue(content["available"])
+            self.assertTrue(content["text"])
+            self.assertEqual(len(content["pages"]), content["page_count"])
+            self.assertTrue(content["images"])
+            for image in content["images"]:
+                self.assertIsNone(image["description"])        # mock never becomes one
+                self.assertTrue((out / image["file_path"]).is_file())
+        self.assertEqual(v1.validate_handoff_v1(h), [])
+        plain = build()                                         # the PDF changes nothing else
+        for field in v1.TOP_LEVEL_FIELDS[:-2]:
+            self.assertEqual(h[field], plain[field], field)
+        for key in ("verdict", "summary", "entries"):
+            self.assertEqual(h["critic_report"][key], plain["critic_report"][key])
+
+    def test_module4_output_of_another_job_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            module4_output, _ = self._module4_run(Path(tmp) / "o", job_id="j-999")
+            with self.assertRaises(v1.HandoffError):
+                build(module4_output=module4_output)
+
+    def test_something_else_is_refused_as_module4_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            module4_output, v0 = self._module4_run(Path(tmp) / "o", vlm_mode="off")
+            output = json.loads(module4_output.read_text(encoding="utf-8"))
+        broken = copy.deepcopy(output)
+        del broken["stages"]
+        for bad in (v0, {"job_id": "j-005"}, broken):
+            with self.subTest(bad=list(bad)[:3]), self.assertRaises(v1.HandoffError):
+                build(module4_output=bad)
+
+    def test_unavailable_content_cannot_be_filled_in(self):
+        for key, value in (("text", "invented text"), ("page_count", 3),
+                           ("pages", [{"page_number": 1, "text": "x"}])):
+            with self.subTest(key=key):
+                h = build()
+                h["extracted_content"][key] = value
+                self.assertTrue(v1.validate_handoff_v1(h))
+        h = build()
+        h["extracted_content"]["source"] = "anything"           # v0's seven keys only
+        self.assertTrue(v1.validate_handoff_v1(h))
+
+    def test_command_line_finds_module4_output_and_leaves_v0_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outputs = Path(tmp) / "outputs"
+            (outputs / "j-005").mkdir(parents=True)
+            execution = outputs / "execution_result.json"
+            execution.write_bytes(ACTUAL_EXEC.read_bytes())
+            (outputs / "j-005" / "metrics.json").write_bytes(ACTUAL_METRICS.read_bytes())
+            (Path(tmp) / "paper").mkdir()
+            pdf, _ = gen.build_sample_inputs(Path(tmp) / "paper")
+            _, v0 = self._module4_run(outputs / "j-005", pdf_path=pdf, vlm_mode="off")
+            v0_bytes = (outputs / "j-005" / orch.HANDOFF_FILE_NAME).read_bytes()
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                code = v1.main([str(execution), "--out-root", str(outputs)])
+            self.assertEqual(code, 0, buffer.getvalue())
+            self.assertIn("module4 output:", buffer.getvalue())
+            self.assertIn("(found automatically)", buffer.getvalue())
+            written = json.loads((outputs / "j-005" / v1.HANDOFF_FILE_NAME)
+                                 .read_text(encoding="utf-8"))
+            self.assertEqual((outputs / "j-005" / orch.HANDOFF_FILE_NAME).read_bytes(), v0_bytes)
+        self.assertEqual(written["extracted_content"], v0["extracted_content"])
+        self.assertTrue(written["extracted_content"]["available"])
+        self.assertEqual(v1.validate_handoff_v1(written), [])
+
+
+# ===========================================================================
+# critic_report from module4_output.json - consistency and privacy
+# ===========================================================================
+
+class TestModule4OutputConsistency(unittest.TestCase):
+
+    def _module4_run(self, out, execution=ACTUAL_EXEC, metrics=ACTUAL_METRICS, **kwargs):
+        with contextlib.redirect_stdout(io.StringIO()):
+            orch.run_module4(output_dir=out, generated_at="2026-12-18T00:00:00+00:00",
+                             execution_result=execution, module3_metrics=metrics, **kwargs)
+        path = out / orch.OUTPUT_FILE_NAME
+        return path, json.loads(path.read_text(encoding="utf-8"))
+
+    def test_critic_report_is_module4_outputs_own_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, output = self._module4_run(Path(tmp) / "j-005", vlm_mode="off")
+            h = build(module4_output=path)
+        self.assertEqual(h["critic_report"], output["critic"]["critic_report"])
+        self.assertEqual(h["critic_report"]["generated_at"], "2026-12-18T00:00:00+00:00")
+        self.assertEqual(h["critic_report"]["verdict"], "inconclusive")
+        self.assertEqual(h["raw_metrics"], build()["raw_metrics"])   # from the Module 3 files
+        self.assertEqual(v1.validate_handoff_v1(h), [])
+
+    def test_null_verdict_stays_null_with_module4_output(self):
+        # Module 3's PROPOSED timeout shape (no real timeout output exists).
+        execution, metrics = load_actual()
+        execution.update(status="timeout", stdout="", stderr="Execution timed out",
+                         exit_code=None)
+        with tempfile.TemporaryDirectory() as tmp:
+            files = Path(tmp) / "in"
+            (files / "j-005").mkdir(parents=True)
+            (files / "execution_result.json").write_text(json.dumps(execution), encoding="utf-8")
+            (files / "j-005" / "metrics.json").write_text(json.dumps(metrics), encoding="utf-8")
+            path, output = self._module4_run(Path(tmp) / "j-005",
+                                             execution=files / "execution_result.json",
+                                             metrics=files / "j-005" / "metrics.json")
+            h = build(execution, metrics, module4_output=path)
+        self.assertEqual(output["critic"]["outcome"], "experiment_failed")
+        self.assertIsNone(h["critic_report"])                   # null, never "pending"
+        self.assertNotIn("pending", json.dumps(h).lower())
+        self.assertEqual(v1.validate_handoff_v1(h), [])
+
+    def test_a_different_review_is_refused_not_mixed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, output = self._module4_run(Path(tmp) / "j-005", vlm_mode="off")
+        changes = {
+            "verdict": lambda o: o["critic"]["critic_report"].update(verdict="concerns"),
+            "entries": lambda o: o["critic"]["critic_report"]["entries"].pop(),
+            "outcome": lambda o: o["critic"].update(outcome="experiment_failed"),
+            "runs": lambda o: o["critic"]["module3"]["runs"][0]["metrics"].update(accuracy=0.5),
+        }
+        for name, change in changes.items():
+            with self.subTest(changed=name):
+                changed = copy.deepcopy(output)
+                change(changed)
+                with self.assertRaises(v1.HandoffError):
+                    build(module4_output=changed)
+
+    def test_notes_alone_may_differ(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, output = self._module4_run(Path(tmp) / "j-005", vlm_mode="off")
+        output["critic"]["critic_report"]["notes"].append("A note only Module 4 wrote.")
+        h = build(module4_output=output)
+        self.assertIn("A note only Module 4 wrote.", h["critic_report"]["notes"])
+
+    def test_review_of_the_temporary_schema_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "paper").mkdir()
+            _, temporary = gen.build_sample_inputs(Path(tmp) / "paper")
+            _, output = self._module4_run(Path(tmp) / "o", execution=temporary,
+                                          metrics=None, job_id="j-005")
+        self.assertIsNone(output["critic"]["module3"])
+        with self.assertRaises(v1.HandoffError):
+            build(module4_output=output)
+
+    def test_home_folder_paths_are_rejected_outside_the_paper_text(self):
+        for where, put in (
+                ("critic_report", lambda h: h["critic_report"]["notes"].append(
+                    "see C:\\Users\\Someone\\data\\x.csv")),
+                ("execution_result", lambda h: h["execution_result"].update(
+                    stderr="/home/someone/run.py failed")),
+                ("raw_metrics", lambda h: h["raw_metrics"]["source"].update(
+                    runs_source="/Users/someone/metrics.json"))):
+            with self.subTest(field=where):
+                h = build()
+                put(h)
+                self.assertTrue(any("home-folder path" in e for e in v1.validate_handoff_v1(h)))
+        h = build()                                             # redacted form is fine
+        h["critic_report"]["notes"].append("see C:\\Users\\<redacted>\\data\\x.csv")
+        self.assertEqual(v1.validate_handoff_v1(h), [])
+        h = build()                                             # paper text is content
+        h["extracted_content"].update(available=True, text="Data in /home/alice/data.",
+                                      page_count=1,
+                                      pages=[{"page_number": 1, "text": "Data in /home/alice/data."}])
+        self.assertEqual(v1.validate_handoff_v1(h), [])
 
 
 # ===========================================================================

@@ -1,15 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "module5-handoff-v1",
-  "title": "Module 4 -> Module 5 hand-off, version 1 (PROPOSED)",
-  "description": "PROPOSED contract, pending explicit approval by the Module 5 owner. Built by src/module5_handoff_v1.py from Module 3's execution_result.json (+ <job_id>/metrics.json) and Module 4's Critic Agent. Exactly eight top-level fields. It exists ALONGSIDE the v0 hand-off (module5_handoff_schema.json, 'module4-to-module5-v0'), which is unchanged. The full CriticReport is validated separately against src/critic/schemas/module4_critic_report_schema.json (this validator does not follow references to other files).",
+  "title": "Module 4 -> Module 5 hand-off, version 1 (agreed with Module 5, pending integration testing)",
+  "description": "Status: agreed with Module 5, pending integration testing - not yet validated end to end with a Module 5 v1 reader. Built by src/module5_handoff_v1.py from Module 3's execution_result.json (+ <job_id>/metrics.json), Module 4's Critic Agent and Module 4's module4_output.json of the same job (PDF content). Exactly nine top-level fields. It exists ALONGSIDE the v0 hand-off (module5_handoff_schema.json, 'module4-to-module5-v0'), which is unchanged. The full CriticReport is validated separately against src/critic/schemas/module4_critic_report_schema.json (this validator does not follow references to other files).",
   "type": "object",
   "required": ["schema_version", "job_id", "paper_id", "paper_id_source", "hypothesis_id",
-               "execution_result", "raw_metrics", "critic_report"],
+               "execution_result", "raw_metrics", "critic_report", "extracted_content"],
   "additionalProperties": false,
   "properties": {
     "schema_version": {"const": "module5-handoff-v1"},
-    "job_id": {"type": ["string", "null"], "description": "Module 3's job_id (or the caller's, when Module 3 supplied none). null when neither exists."},
+    "job_id": {"type": "string", "minLength": 1, "description": "Module 3's job_id (or the caller's, when Module 3 supplied none). Required and non-empty: the generator refuses input without one, and it names the outputs/<job_id>/ folder."},
     "paper_id": {"type": ["string", "null"], "description": "Module 3's paper_id, or the caller's when Module 3 supplied none. Never derived from job_id; null when neither exists."},
     "paper_id_source": {"enum": ["provided", null], "description": "'provided' when paper_id came from Module 3's input or the caller; null when paper_id is null. v1 never infers a paper_id."},
     "hypothesis_id": {"type": ["string", "null"], "description": "Module 3's hypothesis_id; null when not supplied."},
@@ -95,7 +95,7 @@
       }
     },
     "critic_report": {
-      "description": "The Critic Report produced by Module 4's Critic Agent, VERBATIM (schema: module4_critic_report_schema.json). Its verdict uses Module 4's vocabulary (issues_found, concerns, no_issues_detected, inconclusive, incomplete) and is never converted to success/failure. null when no review ran (e.g. a failed or timed-out job: see execution_result.status).",
+      "description": "Module 4's Critic Report, VERBATIM (schema: module4_critic_report_schema.json): taken from the module4_output.json of the same job when given - after checking that it reviews the same Module 3 data (same outcome, runs, verdict, summary and entries) - otherwise from a Critic Agent review of the Module 3 files. Its verdict uses Module 4's vocabulary (issues_found, concerns, no_issues_detected, inconclusive, incomplete) and is never converted to success/failure. null when no review ran (e.g. a failed or timed-out job: see execution_result.status); a null critic_report is v1's null verdict.",
       "anyOf": [
         {"type": "null"},
         {"type": "object",
@@ -104,6 +104,212 @@
            "verdict": {"enum": ["issues_found", "concerns", "no_issues_detected", "inconclusive", "incomplete"]}
          }}
       ]
+    },
+    "extracted_content": {
+      "description": "PDF content in the v0 hand-off's exact structure (same seven keys, same meaning). Source: the module4_output.json of the SAME job (job_id must match), converted by module4_orchestrator.build_module5_handoff() - the code that writes v0 - so the PDF is never parsed again. 'available' is false when no Module 4 output was given, when it contains no PDF, or when the PDF could not be read; then text and page_count are null and pages is empty. Nothing is filled in. Image and table file paths are relative to the folder of that module4_output.json. A figure 'description' is set only from a real (non-mock) vision model.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "available",
+        "text",
+        "page_count",
+        "pages",
+        "images",
+        "tables",
+        "tables_requiring_review"
+      ],
+      "properties": {
+        "available": {
+          "type": "boolean",
+          "description": "false when no PDF was given or it could not be read."
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Full text, pages joined by a blank line."
+        },
+        "page_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "pages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "page_number",
+              "text"
+            ],
+            "properties": {
+              "page_number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "images": {
+          "type": "array",
+          "description": "Figure crops (with captions) plus standalone embedded images. Duplicates and fragments of a figure crop are not repeated.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "image_id",
+              "file_path",
+              "kind",
+              "page_number",
+              "label",
+              "caption",
+              "description",
+              "description_source",
+              "region_confidence"
+            ],
+            "properties": {
+              "image_id": {
+                "type": "string"
+              },
+              "file_path": {
+                "type": "string",
+                "description": "Relative to the Module 4 output folder."
+              },
+              "kind": {
+                "enum": [
+                  "figure_region",
+                  "embedded_image"
+                ]
+              },
+              "page_number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "caption": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Real VLM figure_summary only; null in mock mode or when unavailable."
+              },
+              "description_source": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "'vlm:<model>' when description is set."
+              },
+              "region_confidence": {
+                "enum": [
+                  "detected",
+                  "uncertain",
+                  null
+                ]
+              }
+            }
+          }
+        },
+        "tables": {
+          "type": "array",
+          "description": "Text-based tables read by pdf_parser.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "table_id",
+              "page_number",
+              "caption",
+              "data",
+              "source"
+            ],
+            "properties": {
+              "table_id": {
+                "type": "string"
+              },
+              "page_number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "caption": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "data": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "source": {
+                "const": "pdf_parser (text-based)"
+              }
+            }
+          }
+        },
+        "tables_requiring_review": {
+          "type": "array",
+          "description": "Table captions whose contents could NOT be read (image-based -> OCR, or unresolved).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "table_id",
+              "page_number",
+              "caption",
+              "status",
+              "file_path"
+            ],
+            "properties": {
+              "table_id": {
+                "type": "string"
+              },
+              "page_number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "caption": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "image_based_requires_ocr",
+                  "unresolved_manual_review"
+                ]
+              },
+              "file_path": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   }
 }
