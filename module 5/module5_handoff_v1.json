@@ -1,0 +1,271 @@
+{
+  "schema_version": "module5-handoff-v1",
+  "job_id": "j-005",
+  "paper_id": "j-005",
+  "paper_id_source": "provided",
+  "hypothesis_id": "h-005",
+  "execution_result": {
+    "status": "success",
+    "stdout": "ML_EXPERIMENT_RESULT:{\"run_id\": \"run-01-seed-42\", \"seed\": 42, \"execution_status\": \"success\", \"metrics\": {\"accuracy\": 0.9, \"precision\": 0.9023569023569024, \"recall\": 0.9, \"f1_score\": 0.899749373433584}, \"sample_size\": 30}\nML_EXPERIMENT_RESULT:{\"run_id\": \"run-02-seed-43\", \"seed\": 43, \"execution_status\": \"success\", \"metrics\": {\"accuracy\": 0.9666666666666667, \"precision\": 0.9696969696969697, \"recall\": 0.9666666666666667, \"f1_score\": 0.9665831244778613}, \"sample_size\": 30}\nML_EXPERIMENT_RESULT:{\"run_id\": \"run-03-seed-44\", \"seed\": 44, \"execution_status\": \"success\", \"metrics\": {\"accuracy\": 0.9666666666666667, \"precision\": 0.9696969696969697, \"recall\": 0.9666666666666667, \"f1_score\": 0.9665831244778613}, \"sample_size\": 30}\n",
+    "stderr": "",
+    "exit_code": 0,
+    "duration_s": 17.337,
+    "attempts": 3,
+    "total_reward": 0.0,
+    "artifacts": [
+      "outputs/j-005/metrics.json",
+      "outputs/j-005/metrics_accuracy.png",
+      "outputs/j-005/metrics_f1_score.png",
+      "outputs/j-005/metrics_precision.png",
+      "outputs/j-005/metrics_recall.png"
+    ]
+  },
+  "raw_metrics": {
+    "source": {
+      "runs_source": "execution_result.history",
+      "run_copies_checked": [
+        "execution_result.history",
+        "execution_result.metrics.runs",
+        "metrics.runs"
+      ],
+      "metrics_schema_version": "module3-ml-metrics-v2"
+    },
+    "runs": [
+      {
+        "run_id": "run-01-seed-42",
+        "seed": 42,
+        "status": "completed",
+        "status_reported": "success",
+        "sample_size": 30,
+        "metrics": {
+          "accuracy": 0.9,
+          "precision": 0.9023569023569024,
+          "recall": 0.9,
+          "f1_score": 0.899749373433584
+        }
+      },
+      {
+        "run_id": "run-02-seed-43",
+        "seed": 43,
+        "status": "completed",
+        "status_reported": "success",
+        "sample_size": 30,
+        "metrics": {
+          "accuracy": 0.9666666666666667,
+          "precision": 0.9696969696969697,
+          "recall": 0.9666666666666667,
+          "f1_score": 0.9665831244778613
+        }
+      },
+      {
+        "run_id": "run-03-seed-44",
+        "seed": 44,
+        "status": "completed",
+        "status_reported": "success",
+        "sample_size": 30,
+        "metrics": {
+          "accuracy": 0.9666666666666667,
+          "precision": 0.9696969696969697,
+          "recall": 0.9666666666666667,
+          "f1_score": 0.9665831244778613
+        }
+      }
+    ],
+    "summary": {
+      "accuracy": {
+        "mean": 0.9444,
+        "std": 0.0314,
+        "successful_runs_reported": 3
+      },
+      "f1_score": {
+        "mean": 0.9443,
+        "std": 0.0315,
+        "successful_runs_reported": 3
+      },
+      "precision": {
+        "mean": 0.9473,
+        "std": 0.0317,
+        "successful_runs_reported": 3
+      },
+      "recall": {
+        "mean": 0.9444,
+        "std": 0.0314,
+        "successful_runs_reported": 3
+      }
+    },
+    "std_convention": "population (ddof=0)",
+    "counts": {
+      "total_runs_reported": 3,
+      "successful_runs_reported": 3,
+      "completed": 3,
+      "failed": 0,
+      "timeout": 0
+    },
+    "sample_size_per_run": 30,
+    "comparison_metadata": [],
+    "comparison_metadata_checked": false
+  },
+  "critic_report": {
+    "report_version": "module4-critic-report-v0",
+    "job_id": "j-005",
+    "job_id_source": "provided",
+    "generated_at": "2026-12-16T12:01:11+00:00",
+    "schema_version": "module3-ml-metrics-v2",
+    "is_temporary_schema": false,
+    "settings": {
+      "alpha": 0.05,
+      "target_effect": 0.5,
+      "target_power": 0.8,
+      "min_sample": 30
+    },
+    "verdict": "inconclusive",
+    "explanation": "None of the results contained enough information to be assessed, so no conclusion is drawn.",
+    "summary": {
+      "entries": 4,
+      "issues_found": 0,
+      "concerns": 0,
+      "no_issues_detected": 0,
+      "inconclusive": 4,
+      "checks": {
+        "pass": 4,
+        "warning": 0,
+        "fail": 0,
+        "skipped": 0
+      }
+    },
+    "entries": [
+      {
+        "target": "metric:accuracy",
+        "kind": "metric",
+        "name": "accuracy",
+        "test_name": null,
+        "p_value": null,
+        "confidence_interval": null,
+        "effect_size": null,
+        "unavailable_fields": [
+          "p_value",
+          "confidence_interval",
+          "effect_size"
+        ],
+        "verdict": "inconclusive",
+        "explanation": "Not enough information to assess this result, so no conclusion is drawn.",
+        "problems": [],
+        "concerns": [],
+        "not_checked": [],
+        "checks": [
+          {
+            "check": "value_ranges",
+            "target": "metric:accuracy",
+            "status": "pass",
+            "message": "All values are within valid ranges.",
+            "details": {}
+          }
+        ]
+      },
+      {
+        "target": "metric:f1_score",
+        "kind": "metric",
+        "name": "f1_score",
+        "test_name": null,
+        "p_value": null,
+        "confidence_interval": null,
+        "effect_size": null,
+        "unavailable_fields": [
+          "p_value",
+          "confidence_interval",
+          "effect_size"
+        ],
+        "verdict": "inconclusive",
+        "explanation": "Not enough information to assess this result, so no conclusion is drawn.",
+        "problems": [],
+        "concerns": [],
+        "not_checked": [],
+        "checks": [
+          {
+            "check": "value_ranges",
+            "target": "metric:f1_score",
+            "status": "pass",
+            "message": "All values are within valid ranges.",
+            "details": {}
+          }
+        ]
+      },
+      {
+        "target": "metric:precision",
+        "kind": "metric",
+        "name": "precision",
+        "test_name": null,
+        "p_value": null,
+        "confidence_interval": null,
+        "effect_size": null,
+        "unavailable_fields": [
+          "p_value",
+          "confidence_interval",
+          "effect_size"
+        ],
+        "verdict": "inconclusive",
+        "explanation": "Not enough information to assess this result, so no conclusion is drawn.",
+        "problems": [],
+        "concerns": [],
+        "not_checked": [],
+        "checks": [
+          {
+            "check": "value_ranges",
+            "target": "metric:precision",
+            "status": "pass",
+            "message": "All values are within valid ranges.",
+            "details": {}
+          }
+        ]
+      },
+      {
+        "target": "metric:recall",
+        "kind": "metric",
+        "name": "recall",
+        "test_name": null,
+        "p_value": null,
+        "confidence_interval": null,
+        "effect_size": null,
+        "unavailable_fields": [
+          "p_value",
+          "confidence_interval",
+          "effect_size"
+        ],
+        "verdict": "inconclusive",
+        "explanation": "Not enough information to assess this result, so no conclusion is drawn.",
+        "problems": [],
+        "concerns": [],
+        "not_checked": [],
+        "checks": [
+          {
+            "check": "value_ranges",
+            "target": "metric:recall",
+            "status": "pass",
+            "message": "All values are within valid ranges.",
+            "details": {}
+          }
+        ]
+      }
+    ],
+    "notes": [
+      "Module 3 input: Run records appear in 3 places (execution_result.history, execution_result.metrics.runs, metrics.runs); they are identical. Only execution_result.history is used - nothing is counted twice.",
+      "Module 3 input: The per-metric value lists for ['accuracy', 'f1_score', 'precision', 'recall'] repeat the run values exactly; they were checked and are not counted again.",
+      "Module 3 input: Each metric value given to the checks is a mean over 3 successful run(s). The per-run sample size (30) is kept as metadata and is NOT used as n: the runs are the independent observations, not the evaluation samples.",
+      "Module 3 input: Reported standard deviations are population (ddof=0) standard deviations of the run values; they are kept as reported, not recomputed.",
+      "Module 3 input: comparison_metadata is present but EMPTY: there is no comparison design, so no p-value, effect size or hypothesis test is computed, and the verdict cannot go beyond inconclusive.",
+      "Module 3 input: execution_result.stdout is kept verbatim and is not parsed for results (run data comes only from the run records).",
+      "Module 3 input: 4 of 10 artifact path(s) are not accessible on this machine (kept as metadata only): ['outputs/j-005/metrics_accuracy.png', 'outputs/j-005/metrics_f1_score.png', 'outputs/j-005/metrics_precision.png', 'outputs/j-005/metrics_recall.png']",
+      "Module 3 input: 5 artifact path(s) were kept as metadata and NOT accessed (absolute path from the input - not accessed); see module3.artifact_paths.",
+      "Verdicts describe internal statistical consistency only; they do not establish whether the findings are true."
+    ]
+  },
+  "extracted_content": {
+    "available": false,
+    "text": null,
+    "page_count": null,
+    "pages": [],
+    "images": [],
+    "tables": [],
+    "tables_requiring_review": []
+  }
+}
