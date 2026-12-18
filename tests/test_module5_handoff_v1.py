@@ -299,6 +299,146 @@ class TestVerdicts(unittest.TestCase):
 
 
 # ===========================================================================
+# Run records: exactly six fields, whatever the status
+# ===========================================================================
+
+RUN_FIELDS = {"run_id", "seed", "status", "status_reported", "sample_size", "metrics"}
+
+
+def mark_run(execution, metrics, index, status, **fields):
+    """In-memory variant of the real j-005 files (no real failed or timed-out
+    run output from Module 3 exists): run `index` did not succeed and carries
+    `fields` (e.g. error, artifacts, other keys). Every copy of the run
+    records gets the same change (the adapter checks they are identical);
+    the reported summary covers the remaining successful runs."""
+    for runs in (execution["history"], execution["metrics"]["runs"], metrics["runs"]):
+        runs[index]["execution_status"] = status
+        if "status" in runs[index]:
+            runs[index]["status"] = status
+        runs[index]["metrics"] = {}
+        runs[index].update(copy.deepcopy(fields))
+    ok = [r for i, r in enumerate(execution["history"]) if i != index]
+    for container in (execution["metrics"], metrics):
+        container["successful_runs"] = len(ok)
+        for name in METRICS:
+            values = [r["metrics"][name] for r in ok]
+            mean = sum(values) / len(values)
+            std = (sum((v - mean) ** 2 for v in values) / len(values)) ** 0.5
+            container["summary"][name] = {"mean": round(mean, 4), "std": round(std, 4),
+                                          "values": values, "successful_runs": len(ok)}
+            (container["metrics"] if container is metrics else container)[name] = values
+
+
+class TestRunRecords(unittest.TestCase):
+    """v1 run records keep ONLY the six contract fields. The adapter's
+    run-level error, artifacts and extra are left out ON PURPOSE (handoff
+    contract decision), not lost: Module 4 keeps them in module4_output.json
+    (critic.module3.runs)."""
+
+    def assert_six_fields(self, handoff):
+        for run in handoff["raw_metrics"]["runs"]:
+            self.assertEqual(set(run), RUN_FIELDS)
+            for left_out in ("error", "artifacts", "extra"):
+                self.assertNotIn(left_out, run)
+
+    def test_successful_j005_runs_have_exactly_the_six_fields(self):
+        h = build()
+        self.assertEqual(len(h["raw_metrics"]["runs"]), 3)
+        self.assert_six_fields(h)
+        self.assertEqual(v1.validate_handoff_v1(h), [])
+
+    def test_failed_run_keeps_six_fields_and_leaves_out_error_artifacts_extra(self):
+        execution, metrics = load_actual()
+        mark_run(execution, metrics, 2, "failed", error="CUDA out of memory",
+                 artifacts=["runs/run-03/train.log"], traceback="Traceback ...", gpu="A100")
+        # Module 4 keeps them (critic.module3.runs in module4_output.json).
+        adapter_run = CriticAgent().review(execution, metrics=metrics,
+                                           generated_at=FIXED)["module3"]["runs"][2]
+        self.assertEqual(adapter_run["error"], "CUDA out of memory")
+        self.assertEqual(adapter_run["artifacts"], ["runs/run-03/train.log"])
+        self.assertEqual(adapter_run["extra"], {"traceback": "Traceback ...", "gpu": "A100"})
+
+        h = build(execution, metrics)
+        self.assert_six_fields(h)
+        run = h["raw_metrics"]["runs"][2]
+        self.assertEqual((run["run_id"], run["seed"], run["status"], run["status_reported"],
+                          run["metrics"]), ("run-03-seed-44", 44, "failed", "failed", {}))
+        raw = json.dumps(h["raw_metrics"])
+        for left_out in ("CUDA out of memory", "train.log", "Traceback", "A100"):
+            self.assertNotIn(left_out, raw)
+        counts = h["raw_metrics"]["counts"]
+        self.assertEqual((counts["completed"], counts["failed"], counts["timeout"]), (2, 1, 0))
+        self.assertEqual(h["critic_report"]["verdict"], "inconclusive")   # job still reviewed
+        self.assertEqual(v1.validate_handoff_v1(h), [])
+
+    def test_timed_out_run_keeps_six_fields(self):
+        execution, metrics = load_actual()
+        mark_run(execution, metrics, 2, "timeout", error="Run exceeded 600 s", elapsed_s=600)
+        h = build(execution, metrics)
+        self.assert_six_fields(h)
+        self.assertEqual(h["raw_metrics"]["runs"][2]["status"], "timeout")
+        self.assertNotIn("Run exceeded 600 s", json.dumps(h["raw_metrics"]))
+        self.assertEqual(h["raw_metrics"]["counts"]["timeout"], 1)
+        self.assertEqual(v1.validate_handoff_v1(h), [])
+
+    def test_failed_job_has_a_null_critic_report_and_six_field_runs(self):
+        # Module 3's job-level failure shape (in memory; no real failed job exists).
+        execution, metrics = load_actual()
+        execution.update(status="failed", stderr="Container crashed",
+                         error="Container crashed", exit_code=1)
+        h = build(execution, metrics)
+        self.assertIsNone(h["critic_report"])                          # null, not "pending"
+        result = h["execution_result"]
+        self.assertEqual((result["status"], result["error"], result["exit_code"]),
+                         ("failed", "Container crashed", 1))           # job error kept verbatim
+        self.assertEqual(len(h["raw_metrics"]["runs"]), 3)
+        self.assert_six_fields(h)
+        self.assertNotIn("pending", json.dumps(h).lower())
+        self.assertEqual(v1.validate_handoff_v1(h), [])
+
+    def test_failed_job_stays_null_with_module4_output(self):
+        execution, metrics = load_actual()
+        execution.update(status="failed", stderr="Container crashed",
+                         error="Container crashed", exit_code=1)
+        with tempfile.TemporaryDirectory() as tmp:
+            files = Path(tmp) / "in"
+            (files / "j-005").mkdir(parents=True)
+            (files / "execution_result.json").write_text(json.dumps(execution), encoding="utf-8")
+            (files / "j-005" / "metrics.json").write_text(json.dumps(metrics), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                orch.run_module4(output_dir=Path(tmp) / "j-005",
+                                 generated_at="2026-12-18T00:00:00+00:00",
+                                 execution_result=files / "execution_result.json",
+                                 module3_metrics=files / "j-005" / "metrics.json")
+            path = Path(tmp) / "j-005" / orch.OUTPUT_FILE_NAME
+            output = json.loads(path.read_text(encoding="utf-8"))
+            h = build(execution, metrics, module4_output=path)
+        self.assertEqual(output["critic"]["outcome"], "experiment_failed")
+        self.assertIsNone(output["critic"]["critic_report"])
+        self.assertIsNone(h["critic_report"])
+        self.assert_six_fields(h)
+        self.assertNotIn("pending", json.dumps(h).lower())
+        self.assertEqual(v1.validate_handoff_v1(h), [])
+
+    def test_schema_refuses_the_left_out_run_fields(self):
+        for key, value in (("error", "CUDA out of memory"), ("artifacts", ["a.log"]),
+                           ("extra", {"gpu": "A100"})):
+            with self.subTest(field=key):
+                h = build()
+                h["raw_metrics"]["runs"][0][key] = value
+                errors = v1.validate_handoff_v1(h)
+                self.assertTrue(any(f"unexpected field '{key}'" in e for e in errors), errors)
+
+    def test_module4_never_writes_a_report_object_with_a_null_verdict(self):
+        # A null verdict in v1 is a null critic_report. A report OBJECT always
+        # has one of Module 4's five verdicts (Module 5's reader must still
+        # keep a null verdict null if it ever meets one).
+        h = build()
+        h["critic_report"]["verdict"] = None
+        self.assertTrue(v1.validate_handoff_v1(h))
+
+
+# ===========================================================================
 # Comparison data
 # ===========================================================================
 

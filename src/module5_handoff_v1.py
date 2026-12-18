@@ -21,15 +21,17 @@ content in exactly nine top-level fields
     execution_result  Module 3's execution record, VERBATIM (status, stdout,
                       stderr, exit_code, duration_s, attempts, ...) - minus
                       the identifiers and the run data
-    raw_metrics       every run record (run_id, seed, status, sample_size,
-                      per-run metric values), the reported summary, counts,
+    raw_metrics       every run record - EXACTLY six fields: run_id, seed,
+                      status, status_reported, sample_size, metrics (see
+                      "Run records" below) - the reported summary, counts,
                       and comparison_metadata VERBATIM
     critic_report     Module 4's Critic Report, VERBATIM: taken from the job's
                       module4_output.json when given (cross-checked against
                       a fresh review of the Module 3 files), else from
                       CriticAgent; null when no review ran (a failed or
                       timed-out job). A null critic_report is v1's "null
-                      verdict".
+                      verdict". A report object always has one of Module
+                      4's five verdicts, never null (CriticReport schema).
     extracted_content the PDF content in v0's exact structure (available,
                       text, page_count, pages, images, tables,
                       tables_requiring_review), taken from Module 4's
@@ -48,6 +50,20 @@ PDF content (extracted_content)
   module4_output.json (outputs/<job_id>/ in the standard layout).
 * Figure descriptions come only from a REAL vision model (v0's rule); mock
   output never becomes a description.
+
+Run records (raw_metrics.runs) - a handoff contract decision
+-------------------------------------------------------------
+* Each run keeps ONLY six fields: run_id, seed, status (completed / failed /
+  timeout), status_reported (Module 3's own word), sample_size, metrics
+  (empty for a run without values). The schema forbids any other field.
+* The Module 3 adapter's run-level "error", "artifacts" and "extra" (every
+  other key of the run) are NOT included in v1, for successful, failed and
+  timed-out runs alike. This is intentional, agreed for v1, not data lost
+  by accident: they stay in module4_output.json (critic.module3.runs).
+  Artifact paths are also left out for privacy.
+* A failed or timed-out run is still listed and counted (raw_metrics.counts);
+  why it failed is not carried in v1. A failed or timed-out JOB keeps its
+  own error, stderr and exit_code in execution_result, verbatim.
 
 Rules
 -----
@@ -71,7 +87,7 @@ Rules
   /home/<name>, /Users/<name>) outside the paper's own text.
 * Verdicts are copied exactly as Module 4 gives them:
   issues_found, concerns, no_issues_detected, inconclusive, incomplete, or
-  a null critic_report. Nothing is converted.
+  a null critic_report. Nothing is converted; nothing becomes "pending".
 * Run data comes from the Module 3 adapter (history authoritative, every
   copy cross-checked), so runs are never counted twice.
 * Artifact paths are not copied into raw_metrics. execution_result keeps its

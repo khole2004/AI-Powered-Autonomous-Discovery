@@ -433,7 +433,7 @@ PDFs, write to temporary folders, and never need Ollama or a network.
 | `test_report.py` | Report structure, verdict vocabulary, missing fields, effect-size safety, job id |
 | `test_critic_agent.py` | All four outcomes, no verdict without review, input unchanged, mock fixtures, command line |
 | `test_schemas.py` | The validator itself, every sample against its schema, no drift between samples and code, rejection of broken documents |
-| `test_module5_handoff_v1.py` | v1 hand-off on the real j-005 files: exactly 9 fields, ids kept apart (non-empty `job_id` required), 3 runs with seeds and values, reported summary, verbatim execution record and CriticReport, no invented comparisons; `extracted_content` equal to v0's for the same `module4_output.json` (j-005: unavailable; generated test PDF: real content, mock never a description), other job / non-Module-4 input refused, unavailable content cannot be filled in; every verdict (null, inconclusive, issues_found, concerns, no_issues_detected, incomplete) passed through unchanged; missing/contradicting ids, unsupported comparison data, writing and command line; v0 unchanged |
+| `test_module5_handoff_v1.py` | v1 hand-off on the real j-005 files: exactly 9 fields, ids kept apart (non-empty `job_id` required), 3 runs with seeds and values, reported summary, verbatim execution record and CriticReport, no invented comparisons; `extracted_content` equal to v0's for the same `module4_output.json` (j-005: unavailable; generated test PDF: real content, mock never a description), other job / non-Module-4 input refused, unavailable content cannot be filled in; every verdict (null, inconclusive, issues_found, concerns, no_issues_detected, incomplete) passed through unchanged; run records exactly six fields for successful, failed and timed-out runs (run `error`/`artifacts`/`extra` left out, refused by the schema), failed job and timed-out job give a null `critic_report`, never `pending`; missing/contradicting ids, unsupported comparison data, writing and command line; v0 unchanged |
 | `test_orchestrator.py` | Full run, every stage combination, invalid or truncated PDF, invalid input, failed experiment, `job_id` / `paper_id` handling, real mode with no or a fake server, Module 5 reader compatibility, architecture rules |
 
 Tests marked "sample paper" run only when `sample_pdfs/sample_paper1.pdf`
@@ -614,8 +614,8 @@ Two hand-offs exist side by side:
 **v1** carries Module 3's data, Module 4's review and Module 4's PDF content
 without loss:
 `execution_result` is Module 3's execution record verbatim (minus ids and
-run data); `raw_metrics` has every run (run_id, seed, status, sample size,
-per-run values), the reported summary, counts and `comparison_metadata`
+run data); `raw_metrics` has every run (exactly six fields, see **Run
+records** below), the reported summary, counts and `comparison_metadata`
 verbatim; `critic_report` is the full Critic Report, verbatim, or `null` when
 no review ran (a failed or timed-out job). Nothing is invented: with empty
 `comparison_metadata` there are no p-values, effect sizes or comparisons,
@@ -633,6 +633,18 @@ requires a non-empty string).
   notes may differ (artifact-path notes depend on which copy of
   `metrics.json` was read). Without `module4_output.json`, `critic_report`
   is a Critic Agent review of the Module 3 files.
+- **Run records** (`raw_metrics.runs`). Each run keeps **only six fields**:
+  `run_id`, `seed`, `status` (`completed` / `failed` / `timeout`),
+  `status_reported` (Module 3's own word), `sample_size` and `metrics`
+  (empty for a run without values); the schema refuses any other field.
+  The Module 3 adapter's run-level **`error`, `extra` and `artifacts` are
+  not included in v1**, for successful, failed and timed-out runs alike.
+  This is an **intentional handoff contract decision** for v1, not data
+  missing by accident: the values stay in `module4_output.json`
+  (`critic.module3.runs`), and artifact paths are also left out for
+  privacy. A failed or timed-out run is still listed and counted
+  (`raw_metrics.counts`); a failed or timed-out *job* keeps its own
+  `error`, `stderr` and `exit_code` in `execution_result`, verbatim.
 - **Privacy.** Validation rejects any user's home-folder path
   (`C:\Users\<name>`, `/home/<name>`, `/Users/<name>`) anywhere in v1 except
   the paper's own text (`extracted_content.text` / `pages`).
@@ -643,7 +655,12 @@ requires a non-empty string).
 - **What Module 5's reader must do** (Module 4 does not change Module 5's
   code): read `critic_report.verdict`, or null when `critic_report` is
   null, and keep that value unchanged - in particular never turn
-  `inconclusive` or null into `pending`. Module 5's current scripts read
+  `inconclusive` or null into `pending`. If the whole `critic_report` is
+  null, keep it null and do not create a pending verdict. If
+  `critic_report` is an object whose `verdict` is null, keep that verdict
+  null (Module 4 never writes one: its CriticReport schema requires one of
+  the five verdicts, so a null verdict always comes as a null
+  `critic_report`). Module 5's current scripts read
   v0's `statistical_evaluation`, so on v1 they show the verdict as "Not
   available" / `pending`; v1 stays **pending integration testing** until
   the reader is updated and the full Module 3 -> 4 -> 5 test passes.

@@ -47,7 +47,7 @@
         },
         "runs": {
           "type": "array",
-          "description": "Every run record, including failed or timed-out runs (see status). Values are exactly as reported.",
+          "description": "Every run record, including failed or timed-out runs (see status and counts). Each run keeps EXACTLY six fields: run_id, seed, status, status_reported, sample_size and metrics (empty for a run without values); their values are as reported. Intentional handoff contract decision: the Module 3 adapter's run-level error, artifacts and any other run fields (extra) are NOT included in v1, for successful, failed and timed-out runs alike, and are refused here. They remain in module4_output.json (critic.module3.runs). A failed or timed-out job keeps its own error in execution_result.",
           "items": {
             "type": "object",
             "required": ["run_id", "seed", "status", "status_reported", "sample_size", "metrics"],
@@ -95,7 +95,7 @@
       }
     },
     "critic_report": {
-      "description": "Module 4's Critic Report, VERBATIM (schema: module4_critic_report_schema.json): taken from the module4_output.json of the same job when given - after checking that it reviews the same Module 3 data (same outcome, runs, verdict, summary and entries) - otherwise from a Critic Agent review of the Module 3 files. Its verdict uses Module 4's vocabulary (issues_found, concerns, no_issues_detected, inconclusive, incomplete) and is never converted to success/failure. null when no review ran (e.g. a failed or timed-out job: see execution_result.status); a null critic_report is v1's null verdict.",
+      "description": "Module 4's Critic Report, VERBATIM (schema: module4_critic_report_schema.json): taken from the module4_output.json of the same job when given - after checking that it reviews the same Module 3 data (same outcome, runs, verdict, summary and entries) - otherwise from a Critic Agent review of the Module 3 files. Its verdict uses Module 4's vocabulary (issues_found, concerns, no_issues_detected, inconclusive, incomplete) and is never converted to success/failure. null when no review ran (e.g. a failed or timed-out job: see execution_result.status); a null critic_report is v1's null verdict. A report object always carries one of the five verdicts, never null. Readers keep null as null and inconclusive as inconclusive; neither is ever converted to pending.",
       "anyOf": [
         {"type": "null"},
         {"type": "object",
