@@ -1,0 +1,23 @@
+{
+  "_fixture_note": "Synthetic NCBI esearch (retmode=json) response with no matches, for tests/ingestion/test_pubmed_client.py.",
+  "header": {
+    "type": "esearch",
+    "version": "0.3"
+  },
+  "esearchresult": {
+    "count": "0",
+    "retmax": "0",
+    "retstart": "0",
+    "idlist": [],
+    "translationset": [],
+    "errorlist": {
+      "phrasesnotfound": ["zzqxnonexistentterm"],
+      "fieldsnotfound": []
+    },
+    "warninglist": {
+      "phrasesignored": [],
+      "quotedphrasesnotfound": [],
+      "outputmessages": ["No items found."]
+    }
+  }
+}

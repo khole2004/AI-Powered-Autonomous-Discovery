@@ -1,0 +1,20 @@
+{
+  "_fixture_note": "Synthetic NCBI esearch (retmode=json) response for tests/ingestion/test_pubmed_client.py. Same structure as a real reply; the PMIDs are invented 9-digit numbers. No network request was made to create it.",
+  "header": {
+    "type": "esearch",
+    "version": "0.3"
+  },
+  "esearchresult": {
+    "count": "57",
+    "retmax": "4",
+    "retstart": "0",
+    "idlist": [
+      "990000001",
+      "990000002",
+      "990000003",
+      "990000004"
+    ],
+    "translationset": [],
+    "querytranslation": "\"sleep\"[All Fields] AND \"memory\"[Title/Abstract]"
+  }
+}

@@ -1,7 +1,7 @@
 """Tests for the ArXiv client (Module 2, Task 3).
 
 No test touches the network: HTTP goes through a fake opener, and waiting goes
-through a fake clock and sleep (one thread test uses a real 0.15 s delay).
+through a fake clock and sleep (one thread test uses a real 0.2 s delay).
 The main feed is a saved, synthetic fixture.
 """
 
@@ -527,7 +527,7 @@ def test_default_client_would_use_urllib_and_polite_defaults():
 
 def test_concurrent_calls_respect_the_delay():
     """Real clock and real sleep (short delay): request starts must stay a delay apart."""
-    delay = 0.15
+    delay = 0.2
     starts: list[float] = []
     record = threading.Lock()
 
@@ -546,7 +546,11 @@ def test_concurrent_calls_respect_the_delay():
     assert len(starts) == 5
     starts.sort()
     gaps = [later - earlier for earlier, later in zip(starts, starts[1:], strict=False)]
-    assert min(gaps) >= delay - 0.01, gaps
+    # Starts are timed inside the opener, slightly after the client's own stamp, so a
+    # busy machine can shorten one measured gap. Half the delay leaves room for that
+    # and still catches the unlocked bug, whose gaps were about 0.001 s.
+    assert min(gaps) >= delay / 2, gaps
+    assert starts[-1] - starts[0] >= 4 * delay - delay / 2, gaps
 
 
 def test_concurrent_calls_all_succeed():
@@ -719,3 +723,64 @@ def test_invalid_or_missing_published_date_still_skips_the_entry(published_xml):
     assert [p.paper_id for p in result.papers] == ["arxiv:2612.00002"]
     assert len(result.skipped) == 1
     assert "published" in result.skipped[0].reason
+
+
+# ---- review fix: DOCTYPE / ENTITY refused whatever the encoding -----------------------------
+
+UTF16_UNSAFE = [
+    '<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE x [<!ENTITY a "EXPANDED">]>'
+    '<feed xmlns="http://www.w3.org/2005/Atom"><title>&a;</title></feed>',
+    '<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE feed SYSTEM "file:///x.dtd">'
+    '<feed xmlns="http://www.w3.org/2005/Atom"/>',
+    '<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE feed>'
+    '<feed xmlns="http://www.w3.org/2005/Atom"/>',
+]
+
+
+@pytest.mark.parametrize("text", UTF16_UNSAFE)
+@pytest.mark.parametrize("codec", ["utf-16", "utf-16-le", "utf-16-be"])
+def test_utf16_doctype_and_entities_are_refused(text, codec):
+    body = text.encode(codec) if codec == "utf-16" else ("\ufeff" + text).encode(codec)
+    assert b"<!DOCTYPE" not in body.upper() and b"<!ENTITY" not in body.upper()
+    with pytest.raises(ArxivParseError, match="DOCTYPE or ENTITY"):
+        parse_feed(body)
+
+
+def test_utf16_unsafe_body_from_server_is_refused():
+    client, _, _ = make_client(UTF16_UNSAFE[0].encode("utf-16"))
+    with pytest.raises(ArxivParseError, match="DOCTYPE or ENTITY"):
+        client.search("all:x")
+
+
+def test_utf16_unsafe_http_error_body_gives_no_detail():
+    body = UTF16_UNSAFE[0].replace(
+        "<title>&a;</title>",
+        "<entry><id>http://arxiv.org/api/errors#x</id><summary>&a;</summary></entry>",
+    )
+    error = http_error_with_body(400, "Bad Request", TrackedBody(body.encode("utf-16")))
+    client, _, _ = make_client(error)
+    with pytest.raises(ArxivHTTPError) as info:
+        client.search("all:x")
+    assert info.value.detail is None
+    assert "EXPANDED" not in str(info.value)
+
+
+def test_utf16_encoded_legitimate_feed_still_parses():
+    text = fixture_bytes().decode("utf-8").replace('encoding="UTF-8"', 'encoding="UTF-16"')
+    result = parse_feed(text.encode("utf-16"))
+    assert [p.paper_id for p in result.papers] == [
+        "arxiv:2610.01234",
+        "arxiv:hep-th/9901001",
+        "arxiv:2611.00042",
+    ]
+    assert result.papers == parse_feed(fixture_bytes()).papers
+
+
+def test_parser_level_check_refuses_even_without_the_byte_check():
+    for raw in (
+        b'<!DOCTYPE x [<!ENTITY a "b">]><feed>&a;</feed>',
+        b"<!DOCTYPE feed><feed/>",
+    ):
+        with pytest.raises(ArxivParseError, match="DOCTYPE or ENTITY"):
+            arxiv_client._refuse_unsafe_declarations(raw)
+    arxiv_client._refuse_unsafe_declarations(fixture_bytes())  # real feed: allowed

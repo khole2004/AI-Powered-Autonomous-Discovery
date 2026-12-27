@@ -35,6 +35,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
+from xml.parsers import expat
 
 from pydantic import ValidationError
 
@@ -330,10 +331,36 @@ def _parse_xml(body: bytes | str) -> ET.Element:
         raise ArxivParseError("ArXiv returned an empty response")
     upper = raw.upper()
     if b"<!DOCTYPE" in upper or b"<!ENTITY" in upper:
-        raise ArxivParseError("Refusing XML with a DOCTYPE or ENTITY declaration")
+        raise ArxivParseError(_UNSAFE_XML)
+    _refuse_unsafe_declarations(raw)
     try:
         return ET.fromstring(raw)
     except ET.ParseError as exc:
+        raise ArxivParseError(f"ArXiv response is not valid XML: {exc}") from exc
+
+
+_UNSAFE_XML = "Refusing XML with a DOCTYPE or ENTITY declaration"
+
+
+def _refuse_unsafe_declarations(raw: bytes) -> None:
+    """Pre-parse with expat and stop at any DOCTYPE or entity declaration.
+
+    The byte search above only sees ASCII-compatible text; expat detects the real
+    encoding (BOM / XML declaration), so this also catches UTF-16 and similar.
+    Raises ArxivParseError.
+    """
+
+    def refuse(*_args: object) -> None:
+        raise ArxivParseError(_UNSAFE_XML)
+
+    scanner = expat.ParserCreate()
+    scanner.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
+    scanner.StartDoctypeDeclHandler = refuse
+    scanner.EntityDeclHandler = refuse
+    scanner.UnparsedEntityDeclHandler = refuse
+    try:
+        scanner.Parse(raw, True)
+    except expat.ExpatError as exc:
         raise ArxivParseError(f"ArXiv response is not valid XML: {exc}") from exc
 
 
