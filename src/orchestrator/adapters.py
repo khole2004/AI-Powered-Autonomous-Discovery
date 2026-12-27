@@ -6,6 +6,7 @@ from typing import Any
 
 from orchestrator.contracts import (
     CodeJob,
+    CriticEntryResult,
     CriticReport,
     ExecutionResult,
     Hypothesis,
@@ -158,12 +159,119 @@ def default_mock_critic(result: ExecutionResult, hypothesis: Hypothesis) -> Crit
     )
 
 
+_P_OPERATORS = frozenset({"=", "<", "<=", ">", ">="})
+_CI_95_LEVEL = 0.95
+
+
+def _finite_float(value: Any) -> float | None:
+    """A finite float copied from Module 4 output, or None (bools, text, NaN, inf)."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def _module4_entry_result(entry: dict[str, Any], index: int) -> CriticEntryResult:
+    """Copy one Module 4 report entry into a CriticEntryResult without computing anything.
+
+    p-value: Module 4's own recomputation (from the reported statistic) is used when it
+    exists, so its operator is "="; otherwise the reported value is used with the
+    reported operator ("<", ">", ...), so "p < 0.001" never becomes "p = 0.001".
+    """
+    kind = str(entry.get("kind") or "unknown")
+    name = entry.get("name")
+    target = str(entry.get("target") or f"{kind}:{name if name is not None else index}")
+
+    p_value = reported = None
+    p_operator, reported_operator, p_source = "=", None, None
+    p_block = entry.get("p_value")
+    if isinstance(p_block, dict):
+        recomputed = _finite_float(p_block.get("recomputed"))
+        reported = _finite_float(p_block.get("reported"))
+        operator = p_block.get("operator") or "="
+        reported_operator = operator if operator in _P_OPERATORS else None
+        if recomputed is not None:
+            p_value, p_source = recomputed, "recomputed"
+        elif reported is not None and reported_operator is not None:
+            p_value, p_operator, p_source = reported, reported_operator, "reported"
+    elif _finite_float(p_block) is not None:
+        p_value = reported = _finite_float(p_block)
+        reported_operator, p_source = "=", "reported"
+
+    ci_block = entry.get("confidence_interval")
+    ci = ci_block if isinstance(ci_block, dict) else {}
+
+    effect_block = entry.get("effect_size")
+    if isinstance(effect_block, dict):
+        effect_size = _finite_float(effect_block.get("value"))
+        effect_measure = effect_block.get("measure")
+    else:
+        effect_size, effect_measure = _finite_float(effect_block), None
+
+    return CriticEntryResult(
+        target=target,
+        kind=kind,
+        name=None if name is None else str(name),
+        test=None if entry.get("test_name") is None else str(entry["test_name"]),
+        p_value=p_value,
+        p_value_operator=p_operator,  # type: ignore[arg-type]
+        p_value_source=p_source,  # type: ignore[arg-type]
+        reported_p_value=reported,
+        reported_p_value_operator=reported_operator,  # type: ignore[arg-type]
+        ci_estimate=_finite_float(ci.get("estimate")),
+        ci_lower=_finite_float(ci.get("lower")),
+        ci_upper=_finite_float(ci.get("upper")),
+        ci_level=_finite_float(ci.get("level")),
+        effect_size=effect_size,
+        effect_size_measure=None if effect_measure is None else str(effect_measure),
+        verdict=None if entry.get("verdict") is None else str(entry["verdict"]),
+    )
+
+
+def _primary_index(results: list[CriticEntryResult], overall_verdict: str | None) -> int | None:
+    """Pick the entry the top-level fields describe.
+
+    Comparisons (which carry the test and p-value) come before metrics. Within that
+    group, the first entry whose verdict equals Module 4's overall verdict is the one
+    that explains the job's verdict; failing that, the group's first entry.
+    """
+    comparisons = [i for i, r in enumerate(results) if r.kind == "comparison"]
+    group = comparisons or list(range(len(results)))
+    for i in group:
+        if results[i].verdict == overall_verdict:
+            return i
+    return group[0] if group else None
+
+
+def _ci_95_from(result: CriticEntryResult) -> tuple[tuple[float, float] | None, str | None]:
+    """(ci_95, note): the interval only if it is a valid interval at exactly 95%."""
+    lower, upper, level = result.ci_lower, result.ci_upper, result.ci_level
+    if lower is None or upper is None:
+        return None, None
+    if lower > upper:
+        return None, f"its interval bounds are reversed ({lower} > {upper}), so ci_95 is empty"
+    if level is None:
+        return None, "its interval has no reported level, so ci_95 is empty"
+    if not math.isclose(level, _CI_95_LEVEL, abs_tol=1e-9):
+        return None, (
+            f"its interval [{lower}, {upper}] is at level {level:g}, not 0.95, so ci_95 is "
+            "empty; the interval is kept in results"
+        )
+    return (lower, upper), None
+
+
 def map_module4_report_to_critic_report(
     agent_output: dict[str, Any],
     *,
     job_id: str,
 ) -> CriticReport:
-    """Translate Module 4's provisional CriticAgent dict into the canonical CriticReport."""
+    """Translate Module 4's CriticAgent result dict into the canonical CriticReport.
+
+    Reads Module 4's real entry format (`confidence_interval.{lower, upper, level}`,
+    `p_value.{reported, operator, recomputed}`, `effect_size.value`). Every entry is
+    kept in `results`; the top-level fields describe one primary entry. Nothing is
+    calculated here: all values are copied from Module 4.
+    """
     outcome = agent_output.get("outcome")
     raw_verdict = agent_output.get("verdict")
     report = agent_output.get("critic_report") or {}
@@ -181,36 +289,55 @@ def map_module4_report_to_critic_report(
         )
 
     mapped_verdict = _MODULE4_VERDICT_MAP.get(str(raw_verdict), "need_more_runs")
-    entries = report.get("entries") or []
-    first = entries[0] if entries else {}
+    raw_entries = report.get("entries") if isinstance(report, dict) else None
+    entries = [e for e in (raw_entries or []) if isinstance(e, dict)]
+    results = [_module4_entry_result(entry, i) for i, entry in enumerate(entries)]
 
-    p_block = first.get("p_value") or {}
-    p_value = p_block.get("recomputed") if isinstance(p_block, dict) else p_block
+    overall = report.get("verdict", raw_verdict) if isinstance(report, dict) else raw_verdict
+    index = _primary_index(results, None if overall is None else str(overall))
+    primary = results[index] if index is not None else None
 
-    ci_block = first.get("confidence_interval") or {}
-    ci_95: tuple[float, float] | None = None
-    if (
-        isinstance(ci_block, dict)
-        and ci_block.get("low") is not None
-        and ci_block.get("high") is not None
-    ):
-        ci_95 = (float(ci_block["low"]), float(ci_block["high"]))
+    explanation_parts = [
+        str(
+            (report.get("explanation") if isinstance(report, dict) else None)
+            or agent_output.get("message")
+            or f"Mapped from Module 4 verdict '{raw_verdict}'."
+        )
+    ]
+    if primary is None:
+        return CriticReport(
+            job_id=job_id,
+            test="module4_critic",
+            verdict=mapped_verdict,  # type: ignore[arg-type]
+            explanation=" ".join(explanation_parts),
+        )
 
-    eff_block = first.get("effect_size") or {}
-    effect_size = eff_block.get("value") if isinstance(eff_block, dict) else eff_block
+    p_value = primary.p_value
+    if p_value is not None and not 0.0 <= p_value <= 1.0:
+        p_value = None
+        explanation_parts.append(
+            f"The primary p-value {primary.p_value} is outside [0, 1] and was not copied."
+        )
+    ci_95, ci_note = _ci_95_from(primary)
+
+    comparisons = sum(1 for r in results if r.kind == "comparison")
+    summary = (
+        f"Primary result: {primary.target} (Module 4 verdict: {primary.verdict}); "
+        f"{len(results)} result(s) reviewed, {comparisons} comparison(s)"
+    )
+    explanation_parts.append(summary + (f"; {ci_note}." if ci_note else "."))
 
     return CriticReport(
         job_id=job_id,
-        test=str(first.get("test_name") or "module4_critic"),
-        p_value=float(p_value) if p_value is not None else None,
+        test=primary.test or f"{primary.kind}_check:{primary.name or primary.target}",
+        p_value=p_value,
+        p_value_operator=primary.p_value_operator if p_value is not None else "=",
         ci_95=ci_95,
-        effect_size=float(effect_size) if effect_size is not None else None,
+        effect_size=primary.effect_size,
         verdict=mapped_verdict,  # type: ignore[arg-type]
-        explanation=str(
-            first.get("explanation")
-            or agent_output.get("message")
-            or f"Mapped from Module 4 verdict '{raw_verdict}'."
-        ),
+        explanation=" ".join(explanation_parts),
+        primary_target=primary.target,
+        results=results,
     )
 
 

@@ -85,22 +85,33 @@ All cross-module data flows MUST conform to the Pydantic models defined in `src/
 
 ---
 
-## 5. `CriticReport` (Module 4 -> Module 1 & Module 5)
+## 5. `CriticReport` (Module 4 output -> Module 1)
 
 ```json
 {
   "job_id": "j-001",
-  "test": "welch_t_test",
-  "p_value": 0.012,
-  "ci_95": [0.004, 0.031],
-  "effect_size": 0.9,
-  "verdict": "accept",
-  "explanation": "Difference is significant with a large effect size."
+  "test": "two_sample_t",
+  "p_value": 0.237568,
+  "p_value_operator": "=",
+  "ci_95": null,
+  "effect_size": 0.3795,
+  "verdict": "reject",
+  "explanation": "Problems were found in 2 of 5 result(s): f1_score, model_b_vs_baseline. Primary result: comparison:model_b_vs_baseline (Module 4 verdict: issues_found); 5 result(s) reviewed, 3 comparison(s).",
+  "primary_target": "comparison:model_b_vs_baseline",
+  "results": [
+    {"target": "metric:accuracy", "kind": "metric", "ci_lower": 0.87, "ci_upper": 0.95, "ci_level": 0.95, "verdict": "no_issues_detected", "...": "..."},
+    {"target": "comparison:ablation_chi2", "kind": "comparison", "test": "chi2", "p_value": 9.7e-05, "p_value_operator": "=", "p_value_source": "recomputed", "reported_p_value": 0.001, "reported_p_value_operator": "<", "verdict": "no_issues_detected", "...": "..."}
+  ]
 }
 ```
 
+- **Consumers:** only Module 1 today, in `workflow.py` (routing on `verdict`, checkpoints) and the synthesize function. **Module 5 does not consume this class:** it currently reads Module 4's own JSON critic report through the `module5-handoff-v1` handoff file.
 - `verdict`: `"accept" | "reject" | "need_more_runs"`
-- **Adapter note for Module 4 (`module4-critic-report-v0`):** Module 4's provisional schema emits `no_issues_detected`, `issues_found`, `concerns`, `incomplete`, or `inconclusive`. `src/orchestrator/adapters.py` maps those cleanly onto the official `accept` / `reject` / `need_more_runs` verdicts until Module 4 aligns directly.
+- `p_value_operator` (optional, default `"="`): `"=" | "<" | "<=" | ">" | ">="`. A p-value reported only as a bound (for example `p < 0.001`) keeps its operator.
+- `ci_95`: filled only when the interval's reported level is exactly 0.95. Module 4 attaches intervals only to metric entries, never to comparisons.
+- `primary_target` (optional): the Module 4 entry that the top-level `test`, `p_value`, `ci_95` and `effect_size` describe. Comparisons are preferred over metrics; among them, the first whose verdict equals Module 4's overall verdict, else the first.
+- `results` (optional, default `[]`): every Module 4 entry, copied without calculation (`CriticEntryResult`: interval with its own level, recomputed and reported p-values with operators, effect size, Module 4 verdict).
+- **Adapter note for Module 4 (`module4-critic-report-v0`):** Module 4's provisional schema emits `no_issues_detected`, `issues_found`, `concerns`, `incomplete`, or `inconclusive`. `map_module4_report_to_critic_report` in `src/orchestrator/adapters.py` maps those onto `accept` / `reject` / `need_more_runs`. The mapper is not yet connected to the workflow (`default_mock_critic` is still used).
 
 ---
 

@@ -1,0 +1,22 @@
+{
+  "agent_version": "module4-critic-agent-v0",
+  "outcome": "invalid_input",
+  "verdict": null,
+  "message": "The input could not be read as an ExecutionResult (Module 4 temporary test schema or Module 3 output), so nothing was reviewed and no verdict is given: Unsupported schema_version 'unknown-schema-v9'. Only the temporary test schema 'module4-temporary-test-schema-v0' is supported until Module 3's real ExecutionResult schema is available. Nothing was guessed.",
+  "job_id": "module4_invalid_input",
+  "job_id_source": "provided",
+  "experiment_status": null,
+  "is_temporary_schema": null,
+  "source": "Module4:tests/fixtures/mock_execution_results/mock_invalid_unknown_schema.json",
+  "generated_at": "2026-12-27T00:00:00Z",
+  "critic_report": null,
+  "errors": [
+    {
+      "stage": "input",
+      "type": "SchemaError",
+      "message": "Unsupported schema_version 'unknown-schema-v9'. Only the temporary test schema 'module4-temporary-test-schema-v0' is supported until Module 3's real ExecutionResult schema is available. Nothing was guessed."
+    }
+  ],
+  "notes": [],
+  "module3": null
+}

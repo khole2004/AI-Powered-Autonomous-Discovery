@@ -1,0 +1,212 @@
+{
+  "agent_version": "module4-critic-agent-v0",
+  "outcome": "reviewed",
+  "verdict": "no_issues_detected",
+  "message": "No problems were detected in any of the 2 result(s). This does not confirm that the result is correct or that the experiment was sound; it only means the checks that could run found no inconsistencies.",
+  "job_id": "module4_completed_clean",
+  "job_id_source": "provided",
+  "experiment_status": "completed",
+  "is_temporary_schema": true,
+  "source": "Module4:tests/fixtures/mock_execution_results/mock_completed_clean.json",
+  "generated_at": "2026-12-27T00:00:00Z",
+  "critic_report": {
+    "report_version": "module4-critic-report-v0",
+    "job_id": "module4_completed_clean",
+    "job_id_source": "provided",
+    "generated_at": "2026-12-27T00:00:00Z",
+    "schema_version": "module4-temporary-test-schema-v0",
+    "is_temporary_schema": true,
+    "settings": {
+      "alpha": 0.05,
+      "target_effect": 0.5,
+      "target_power": 0.8,
+      "min_sample": 30
+    },
+    "verdict": "no_issues_detected",
+    "explanation": "No problems were detected in any of the 2 result(s). This does not confirm that the result is correct or that the experiment was sound; it only means the checks that could run found no inconsistencies.",
+    "summary": {
+      "entries": 2,
+      "issues_found": 0,
+      "concerns": 0,
+      "no_issues_detected": 2,
+      "inconclusive": 0,
+      "checks": {
+        "pass": 9,
+        "warning": 0,
+        "fail": 0,
+        "skipped": 0
+      }
+    },
+    "entries": [
+      {
+        "target": "metric:accuracy",
+        "kind": "metric",
+        "name": "accuracy",
+        "test_name": null,
+        "p_value": null,
+        "confidence_interval": {
+          "estimate": 0.91,
+          "lower": 0.87,
+          "upper": 0.95,
+          "level": 0.95
+        },
+        "effect_size": null,
+        "unavailable_fields": [
+          "p_value",
+          "effect_size"
+        ],
+        "verdict": "no_issues_detected",
+        "explanation": "The checks that could run found no problems. This does not confirm that the result is correct or that the experiment was sound; it only means the checks that could run found no inconsistencies.",
+        "problems": [],
+        "concerns": [],
+        "not_checked": [],
+        "checks": [
+          {
+            "check": "value_ranges",
+            "target": "metric:accuracy",
+            "status": "pass",
+            "message": "All values are within valid ranges.",
+            "details": {}
+          },
+          {
+            "check": "confidence_interval",
+            "target": "metric:accuracy",
+            "status": "pass",
+            "message": "Estimate 0.91 lies inside [0.87, 0.95].",
+            "details": {
+              "value": 0.91,
+              "ci_lower": 0.87,
+              "ci_upper": 0.95,
+              "ci_level": 0.95
+            }
+          },
+          {
+            "check": "sample_size",
+            "target": "metric:accuracy",
+            "status": "pass",
+            "message": "n = 200 meets the threshold of 30.",
+            "details": {
+              "n": 200,
+              "min_sample": 30
+            }
+          }
+        ]
+      },
+      {
+        "target": "comparison:model_vs_baseline",
+        "kind": "comparison",
+        "name": "model_vs_baseline",
+        "test_name": "two_sample_t",
+        "p_value": {
+          "reported": 0.014,
+          "operator": "=",
+          "recomputed": 0.013704,
+          "consistency": "pass"
+        },
+        "confidence_interval": null,
+        "effect_size": {
+          "value": 0.4419,
+          "measure": "cohens_d",
+          "approximate": false,
+          "source": "derived from the t statistic and sample sizes"
+        },
+        "unavailable_fields": [
+          "confidence_interval"
+        ],
+        "verdict": "no_issues_detected",
+        "explanation": "The checks that could run found no problems. This does not confirm that the result is correct or that the experiment was sound; it only means the checks that could run found no inconsistencies.",
+        "problems": [],
+        "concerns": [],
+        "not_checked": [],
+        "checks": [
+          {
+            "check": "value_ranges",
+            "target": "comparison:model_vs_baseline",
+            "status": "pass",
+            "message": "All values are within valid ranges.",
+            "details": {}
+          },
+          {
+            "check": "p_value_consistency",
+            "target": "comparison:model_vs_baseline",
+            "status": "pass",
+            "message": "Reported p = 0.014 matches the recomputed p = 0.0137.",
+            "details": {
+              "test": "two_sample_t",
+              "statistic": 2.5,
+              "df": 126,
+              "df2": null,
+              "tails": 2,
+              "reported_p": 0.014,
+              "p_operator": "=",
+              "recomputed_p": 0.013704,
+              "alpha": 0.05,
+              "rounding_tolerance": 0.0005
+            }
+          },
+          {
+            "check": "degrees_of_freedom",
+            "target": "comparison:model_vs_baseline",
+            "status": "pass",
+            "message": "df = 126 is consistent with the sample sizes.",
+            "details": {
+              "test": "two_sample_t",
+              "df": 126,
+              "n_a": 64,
+              "n_b": 64,
+              "expected_min": 126,
+              "expected_max": 126
+            }
+          },
+          {
+            "check": "sample_size",
+            "target": "comparison:model_vs_baseline",
+            "status": "pass",
+            "message": "n_a = 64 meets the threshold of 30.",
+            "details": {
+              "n_a": 64,
+              "min_sample": 30
+            }
+          },
+          {
+            "check": "sample_size",
+            "target": "comparison:model_vs_baseline",
+            "status": "pass",
+            "message": "n_b = 64 meets the threshold of 30.",
+            "details": {
+              "n_b": 64,
+              "min_sample": 30
+            }
+          },
+          {
+            "check": "statistical_power",
+            "target": "comparison:model_vs_baseline",
+            "status": "pass",
+            "message": "Power to detect d = 0.5 is 80% (target 80%).",
+            "details": {
+              "design": "two_sample",
+              "n_a": 64,
+              "n_b": 64,
+              "alpha": 0.05,
+              "tails": 2,
+              "target_effect": 0.5,
+              "target_power": 0.8,
+              "power_at_target_effect": 0.8015,
+              "minimum_detectable_effect": 0.4991,
+              "required_n_per_group": 64
+            }
+          }
+        ]
+      }
+    ],
+    "notes": [
+      "Input used the TEMPORARY test schema 'module4-temporary-test-schema-v0'. It is not Module 3's ExecutionResult, and no compatibility with Module 3 is implied.",
+      "Effect sizes are DERIVED from t statistics and sample sizes; they were not reported in the input.",
+      "Statistical power is computed for a target effect of d = 0.5 chosen in advance, not from the observed effect (post-hoc 'observed power' is not used).",
+      "Verdicts describe internal statistical consistency only; they do not establish whether the findings are true."
+    ]
+  },
+  "errors": [],
+  "notes": [],
+  "module3": null
+}

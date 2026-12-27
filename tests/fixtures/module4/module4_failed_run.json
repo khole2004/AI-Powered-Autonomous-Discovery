@@ -1,0 +1,24 @@
+{
+  "agent_version": "module4-critic-agent-v0",
+  "outcome": "experiment_failed",
+  "verdict": null,
+  "message": "The experiment is reported as failed (reported error: Training diverged at epoch 3 (loss became NaN)). Its results were not statistically reviewed, because numbers from a failed run cannot be relied on; no verdict is given.",
+  "job_id": "module4_failed_run",
+  "job_id_source": "provided",
+  "experiment_status": "failed",
+  "is_temporary_schema": true,
+  "source": "Module4:tests/fixtures/mock_execution_results/mock_failed_run.json",
+  "generated_at": "2026-12-27T00:00:00Z",
+  "critic_report": null,
+  "errors": [
+    {
+      "stage": "experiment",
+      "type": "ExperimentFailed",
+      "message": "Training diverged at epoch 3 (loss became NaN)."
+    }
+  ],
+  "notes": [
+    "Not reviewed: 1 metric(s) and 0 comparison(s) present in the failed run."
+  ],
+  "module3": null
+}

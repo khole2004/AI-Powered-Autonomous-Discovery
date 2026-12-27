@@ -1,0 +1,294 @@
+{
+  "agent_version": "module4-critic-agent-v0",
+  "outcome": "reviewed",
+  "verdict": "incomplete",
+  "message": "No problems were detected in 2 of 4 result(s), but 2 could not be assessed, so the job as a whole is not fully checked. This does not confirm that the result is correct or that the experiment was sound; it only means the checks that could run found no inconsistencies. Not assessed: z_reported_only, ns_reported_only.",
+  "job_id": "module4_operators_and_levels",
+  "job_id_source": "provided",
+  "experiment_status": "completed",
+  "is_temporary_schema": true,
+  "source": null,
+  "generated_at": "2026-12-27T00:00:00Z",
+  "critic_report": {
+    "report_version": "module4-critic-report-v0",
+    "job_id": "module4_operators_and_levels",
+    "job_id_source": "provided",
+    "generated_at": "2026-12-27T00:00:00Z",
+    "schema_version": "module4-temporary-test-schema-v0",
+    "is_temporary_schema": true,
+    "settings": {
+      "alpha": 0.05,
+      "target_effect": 0.5,
+      "target_power": 0.8,
+      "min_sample": 30
+    },
+    "verdict": "incomplete",
+    "explanation": "No problems were detected in 2 of 4 result(s), but 2 could not be assessed, so the job as a whole is not fully checked. This does not confirm that the result is correct or that the experiment was sound; it only means the checks that could run found no inconsistencies. Not assessed: z_reported_only, ns_reported_only.",
+    "summary": {
+      "entries": 4,
+      "issues_found": 0,
+      "concerns": 0,
+      "no_issues_detected": 2,
+      "inconclusive": 2,
+      "checks": {
+        "pass": 11,
+        "warning": 0,
+        "fail": 0,
+        "skipped": 2
+      }
+    },
+    "entries": [
+      {
+        "target": "metric:auc",
+        "kind": "metric",
+        "name": "auc",
+        "test_name": null,
+        "p_value": null,
+        "confidence_interval": {
+          "estimate": 0.88,
+          "lower": 0.84,
+          "upper": 0.92,
+          "level": 0.9
+        },
+        "effect_size": null,
+        "unavailable_fields": [
+          "p_value",
+          "effect_size"
+        ],
+        "verdict": "no_issues_detected",
+        "explanation": "The checks that could run found no problems. This does not confirm that the result is correct or that the experiment was sound; it only means the checks that could run found no inconsistencies.",
+        "problems": [],
+        "concerns": [],
+        "not_checked": [],
+        "checks": [
+          {
+            "check": "value_ranges",
+            "target": "metric:auc",
+            "status": "pass",
+            "message": "All values are within valid ranges.",
+            "details": {}
+          },
+          {
+            "check": "confidence_interval",
+            "target": "metric:auc",
+            "status": "pass",
+            "message": "Estimate 0.88 lies inside [0.84, 0.92].",
+            "details": {
+              "value": 0.88,
+              "ci_lower": 0.84,
+              "ci_upper": 0.92,
+              "ci_level": 0.9
+            }
+          },
+          {
+            "check": "sample_size",
+            "target": "metric:auc",
+            "status": "pass",
+            "message": "n = 150 meets the threshold of 30.",
+            "details": {
+              "n": 150,
+              "min_sample": 30
+            }
+          }
+        ]
+      },
+      {
+        "target": "comparison:z_reported_only",
+        "kind": "comparison",
+        "name": "z_reported_only",
+        "test_name": "z",
+        "p_value": {
+          "reported": 0.001,
+          "operator": "<",
+          "recomputed": null,
+          "consistency": "skipped"
+        },
+        "confidence_interval": null,
+        "effect_size": null,
+        "unavailable_fields": [
+          "confidence_interval",
+          "effect_size"
+        ],
+        "verdict": "inconclusive",
+        "explanation": "Not enough information to assess this result, so no conclusion is drawn. Not checked: Needs both a test statistic and a reported p-value.",
+        "problems": [],
+        "concerns": [],
+        "not_checked": [
+          "Needs both a test statistic and a reported p-value."
+        ],
+        "checks": [
+          {
+            "check": "value_ranges",
+            "target": "comparison:z_reported_only",
+            "status": "pass",
+            "message": "All values are within valid ranges.",
+            "details": {}
+          },
+          {
+            "check": "p_value_consistency",
+            "target": "comparison:z_reported_only",
+            "status": "skipped",
+            "message": "Needs both a test statistic and a reported p-value.",
+            "details": {}
+          }
+        ]
+      },
+      {
+        "target": "comparison:ns_reported_only",
+        "kind": "comparison",
+        "name": "ns_reported_only",
+        "test_name": "z",
+        "p_value": {
+          "reported": 0.5,
+          "operator": ">",
+          "recomputed": null,
+          "consistency": "skipped"
+        },
+        "confidence_interval": null,
+        "effect_size": null,
+        "unavailable_fields": [
+          "confidence_interval",
+          "effect_size"
+        ],
+        "verdict": "inconclusive",
+        "explanation": "Not enough information to assess this result, so no conclusion is drawn. Not checked: Needs both a test statistic and a reported p-value.",
+        "problems": [],
+        "concerns": [],
+        "not_checked": [
+          "Needs both a test statistic and a reported p-value."
+        ],
+        "checks": [
+          {
+            "check": "value_ranges",
+            "target": "comparison:ns_reported_only",
+            "status": "pass",
+            "message": "All values are within valid ranges.",
+            "details": {}
+          },
+          {
+            "check": "p_value_consistency",
+            "target": "comparison:ns_reported_only",
+            "status": "skipped",
+            "message": "Needs both a test statistic and a reported p-value.",
+            "details": {}
+          }
+        ]
+      },
+      {
+        "target": "comparison:consistent_t",
+        "kind": "comparison",
+        "name": "consistent_t",
+        "test_name": "two_sample_t",
+        "p_value": {
+          "reported": 0.002,
+          "operator": "=",
+          "recomputed": 0.002388,
+          "consistency": "pass"
+        },
+        "confidence_interval": null,
+        "effect_size": {
+          "value": 0.548,
+          "measure": "cohens_d",
+          "approximate": false,
+          "source": "derived from the t statistic and sample sizes"
+        },
+        "unavailable_fields": [
+          "confidence_interval"
+        ],
+        "verdict": "no_issues_detected",
+        "explanation": "The checks that could run found no problems. This does not confirm that the result is correct or that the experiment was sound; it only means the checks that could run found no inconsistencies.",
+        "problems": [],
+        "concerns": [],
+        "not_checked": [],
+        "checks": [
+          {
+            "check": "value_ranges",
+            "target": "comparison:consistent_t",
+            "status": "pass",
+            "message": "All values are within valid ranges.",
+            "details": {}
+          },
+          {
+            "check": "p_value_consistency",
+            "target": "comparison:consistent_t",
+            "status": "pass",
+            "message": "Reported p = 0.002 matches the recomputed p = 0.002388.",
+            "details": {
+              "test": "two_sample_t",
+              "statistic": 3.1,
+              "df": 126,
+              "df2": null,
+              "tails": 2,
+              "reported_p": 0.002,
+              "p_operator": "=",
+              "recomputed_p": 0.002388,
+              "alpha": 0.05,
+              "rounding_tolerance": 0.0005
+            }
+          },
+          {
+            "check": "degrees_of_freedom",
+            "target": "comparison:consistent_t",
+            "status": "pass",
+            "message": "df = 126 is consistent with the sample sizes.",
+            "details": {
+              "test": "two_sample_t",
+              "df": 126,
+              "n_a": 64,
+              "n_b": 64,
+              "expected_min": 126,
+              "expected_max": 126
+            }
+          },
+          {
+            "check": "sample_size",
+            "target": "comparison:consistent_t",
+            "status": "pass",
+            "message": "n_a = 64 meets the threshold of 30.",
+            "details": {
+              "n_a": 64,
+              "min_sample": 30
+            }
+          },
+          {
+            "check": "sample_size",
+            "target": "comparison:consistent_t",
+            "status": "pass",
+            "message": "n_b = 64 meets the threshold of 30.",
+            "details": {
+              "n_b": 64,
+              "min_sample": 30
+            }
+          },
+          {
+            "check": "statistical_power",
+            "target": "comparison:consistent_t",
+            "status": "pass",
+            "message": "Power to detect d = 0.5 is 80% (target 80%).",
+            "details": {
+              "design": "two_sample",
+              "n_a": 64,
+              "n_b": 64,
+              "alpha": 0.05,
+              "tails": 2,
+              "target_effect": 0.5,
+              "target_power": 0.8,
+              "power_at_target_effect": 0.8015,
+              "minimum_detectable_effect": 0.4991,
+              "required_n_per_group": 64
+            }
+          }
+        ]
+      }
+    ],
+    "notes": [
+      "Input used the TEMPORARY test schema 'module4-temporary-test-schema-v0'. It is not Module 3's ExecutionResult, and no compatibility with Module 3 is implied.",
+      "Effect sizes are DERIVED from t statistics and sample sizes; they were not reported in the input.",
+      "Statistical power is computed for a target effect of d = 0.5 chosen in advance, not from the observed effect (post-hoc 'observed power' is not used).",
+      "Verdicts describe internal statistical consistency only; they do not establish whether the findings are true."
+    ]
+  },
+  "errors": [],
+  "notes": [],
+  "module3": null
+}

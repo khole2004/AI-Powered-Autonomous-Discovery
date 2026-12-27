@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from orchestrator.config import load_config
 from orchestrator.contracts import (
     CodeJob,
+    CriticEntryResult,
     CriticReport,
     ExecutionResult,
     Hypothesis,
@@ -94,6 +95,47 @@ def test_execution_result_and_critic_report_validation() -> None:
             effect_size=0.4,
             verdict="accept",
             explanation="Invalid CI order",
+        )
+
+
+def test_critic_report_optional_fields_are_backward_compatible() -> None:
+    """Old-style construction still works; the new fields have safe defaults."""
+    report = CriticReport(
+        job_id="j-001",
+        test="welch_t_test",
+        verdict="need_more_runs",
+        explanation="Not enough seeds.",
+    )
+    assert (report.p_value_operator, report.primary_target, report.results) == ("=", None, [])
+
+    with_entry = CriticReport(
+        job_id="j-002",
+        test="z",
+        p_value=0.001,
+        p_value_operator="<",
+        verdict="need_more_runs",
+        explanation="Reported only as a bound.",
+        primary_target="comparison:z_only",
+        results=[
+            CriticEntryResult(
+                target="comparison:z_only",
+                kind="comparison",
+                p_value=0.001,
+                p_value_operator="<",
+                ci_level=0.9,
+            )
+        ],
+    )
+    assert with_entry.results[0].ci_level == 0.9
+
+    with pytest.raises(ValidationError):
+        CriticReport(
+            job_id="j-003",
+            test="z",
+            p_value=0.04,
+            p_value_operator="~",
+            verdict="accept",
+            explanation="Unknown operator.",
         )
 
 

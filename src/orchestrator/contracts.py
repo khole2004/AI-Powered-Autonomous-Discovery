@@ -54,16 +54,60 @@ class ExecutionResult(BaseModel):
     artifacts: list[str] = Field(default_factory=list)
 
 
+PValueOperator = Literal["=", "<", "<=", ">", ">="]
+
+
+class CriticEntryResult(BaseModel):
+    """One Module 4 report entry (a metric or a comparison), kept as Module 4 reported it.
+
+    Values are copied, never computed here, and are not range-checked: Module 4 may
+    report an out-of-range value precisely because its checks flagged it.
+    """
+
+    target: str = Field(..., min_length=1)
+    kind: str = Field(..., min_length=1)
+    name: str | None = None
+    test: str | None = None
+    p_value: float | None = None
+    p_value_operator: PValueOperator = "="
+    p_value_source: Literal["recomputed", "reported"] | None = None
+    reported_p_value: float | None = None
+    reported_p_value_operator: PValueOperator | None = None
+    ci_estimate: float | None = None
+    ci_lower: float | None = None
+    ci_upper: float | None = None
+    ci_level: float | None = None
+    effect_size: float | None = None
+    effect_size_measure: str | None = None
+    verdict: str | None = None
+
+
 class CriticReport(BaseModel):
-    """Statistical evaluation returned by Module 4 to Modules 1 and 5."""
+    """Statistical critic result used inside the orchestrator (Module 1).
+
+    Produced by `adapters.default_mock_critic`, or by
+    `adapters.map_module4_report_to_critic_report` from Module 4's CriticAgent output
+    (that mapper is not yet connected to the workflow). Consumed today only by Module 1:
+    `workflow.py` (routing on `verdict`, checkpoints) and the synthesize function.
+
+    Module 5 does not use this class. It currently reads Module 4's own JSON critic
+    report through the `module5-handoff-v1` handoff file.
+
+    The top-level fields describe one primary result (`primary_target`). `ci_95` is
+    filled only when the reported interval level is exactly 0.95; every entry, with
+    its own interval level and p-value operator, is kept in `results`.
+    """
 
     job_id: str = Field(..., min_length=1)
     test: str = Field(..., min_length=1)
     p_value: float | None = Field(default=None, ge=0.0, le=1.0)
+    p_value_operator: PValueOperator = "="
     ci_95: tuple[float, float] | None = None
     effect_size: float | None = None
     verdict: Literal["accept", "reject", "need_more_runs"]
     explanation: str = Field(..., min_length=1)
+    primary_target: str | None = None
+    results: list[CriticEntryResult] = Field(default_factory=list)
 
     @field_validator("ci_95")
     @classmethod
