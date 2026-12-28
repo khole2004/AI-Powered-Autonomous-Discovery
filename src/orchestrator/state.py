@@ -16,9 +16,14 @@ class PipelineState(TypedDict, total=False):
     max_code_retries: int
     peer_reviewed_only: bool
 
-    retrieved_chunks: list[dict[str, Any]]
+    retrieved_chunks: list[dict[str, Any]]  # the chunks selected for the LLM context
     literature_summary: str
-    citations: list[str]
+    citations: list[str]  # ids of those chunks: the only valid citations
+    # Module 2 RAG results (optional; older checkpoints do not have them).
+    # Grounding reports check citation validity and word overlap only, never truth.
+    literature_context: dict[str, Any] | None  # budget, words used, selected/dropped ids
+    literature_grounding: dict[str, Any] | None  # report on the literature summary
+    hypothesis_grounding: dict[str, Any] | None  # report on the latest hypothesis
 
     hypothesis: dict[str, Any] | None
     hypothesis_history: list[dict[str, Any]]
@@ -55,6 +60,9 @@ def create_initial_state(
         retrieved_chunks=[],
         literature_summary="",
         citations=[],
+        literature_context=None,
+        literature_grounding=None,
+        hypothesis_grounding=None,
         hypothesis=None,
         hypothesis_history=[],
         code_job=None,
