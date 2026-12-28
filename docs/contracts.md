@@ -27,6 +27,16 @@ All cross-module data flows MUST conform to the Pydantic models defined in `src/
 **Module 2 interface signature:**
 `retrieve(query: str, k: int = 5, filters: dict | None = None) -> list[RetrievedChunk]`
 
+**How Module 2 implements it** (`src/rag/retriever.py`, wired in by `RETRIEVER=local`):
+
+- `score = (cosine_similarity + 1) / 2`, so it is always in `[0.0, 1.0]`. It is a ranking value only, not a probability or a measure of truth.
+- Results are ordered by highest `score` first; ties are broken by `paper_id`, then the numeric chunk index (`#c2` before `#c10`), then `chunk_id`. The same query always gives the same order.
+- `filters` keys (all optional, combined with AND; any listed value matches within one key):
+  `peer_reviewed` (`true`/`false`, strict booleans only), `sources` (list of `arxiv`/`pubmed`/`chart_summary`), `paper_ids` (list), `sections` (list). Unknown keys and empty lists are rejected with an error rather than silently matching nothing.
+- With the current `FakeEmbedder`, matching is **keyword-like (word hashing), not semantic**. A real embedding model is pending (Task 12).
+
+**Citation format** used in prompts and checked by Module 1: the chunk id in square brackets, copied exactly, e.g. `[arxiv:2610.01234#c7]`; several ids go in one bracket separated by semicolons, `[id1; id2]`.
+
 ---
 
 ## 2. `Hypothesis` (Module 1)
@@ -136,3 +146,27 @@ All cross-module data flows MUST conform to the Pydantic models defined in `src/
 
 - Stored as one JSON object per line in `logs/run_<run_id>.jsonl`.
 - `parent_id` chains events into a logic tree for Module 5's Streamlit dashboard.
+
+---
+
+## 7. RAG grounding state keys (Module 1 internal, read-only for other modules)
+
+These keys are added to `PipelineState` and saved in checkpoints. They are **additive**: no existing contract above changes, and `LogEvent` keeps exactly the fields in §6.
+
+| Key | Written by | Contents |
+| --- | --- | --- |
+| `literature_context` | Literature Reviewer | `budget` (word/chunk limits used), `words_used`, `retrieved` (count), `selected` (chunk ids shown to the LLM, the only ids it may cite), `dropped` (chunk id + reason, e.g. over budget or per-paper limit) |
+| `literature_grounding` | Literature Reviewer | Grounding report on the literature summary |
+| `hypothesis_grounding` | Hypothesis Generator | Grounding report on the latest hypothesis, or `{"status": "skipped", "reason": ...}` when there were no retrieved chunks |
+
+A grounding report has `status`, `issues` (each with `severity`, `code`, `message`), `counts` and `note`.
+
+- `status`: `"ok"` (no errors, no warnings), `"warnings"`, or `"errors"`.
+- **Errors** (citation validity): `unknown_citation` (an id not in `selected`), `malformed_citation`, `unknown_supporting_chunk`.
+- **Warnings** (quality hints only): `uncited_claim`, `weak_support` (low word overlap with the cited chunk), `unsupported_numbers`, `unused_chunk`, `no_claims`, `not_in_supporting_chunks`.
+- `note`: always states that the check covers citation validity and word overlap only. **`"ok"` never means a claim is factually correct** or that the cited chunk really supports it.
+
+**What happens on errors**
+
+- Literature summary: the errors are recorded in `literature_grounding` and appended to `errors`; the run continues.
+- Hypothesis: the Hypothesis Generator raises `GroundingValidationError` (a `ValueError` with `.report` and `.summary`). There are no automatic retries. The CLI prints a JSON error with `stage: "hypothesis_grounding"`, the citation errors and a `resume` command, and exits with code 1.

@@ -41,19 +41,30 @@ class OrchestratorWorkflow:
         critic_fn: CriticFn | None = None,
         synthesize_fn: SynthesizerFn | None = None,
         memory_store_fn: MemoryStoreFn | None = None,
+        context_budget: Any = None,
     ) -> None:
+        """`retrieve_fn`, when given, always wins. Otherwise `config.retriever`
+        chooses: "mock" (built-in demo chunks) or "local" (papers ingested into
+        `config.ingest_db_path`; raises rag.factory.LocalRetrieverError if that
+        database is missing or empty). `context_budget` (a rag.context.ContextBudget)
+        defaults to the config's context_* settings."""
         self.config = config or load_config()
         self.llm_client = LLMClient(self.config)
         self.checkpoints = CheckpointManager(self.config.checkpoint_dir)
 
+        retrieve_fn = self._select_retriever(retrieve_fn)
+        budget = context_budget or self._budget_from_config()
         self.literature_agent = LiteratureReviewerAgent(
             config=self.config,
             retrieve_fn=retrieve_fn,
             llm_client=self.llm_client,
+            top_k=self.config.rag_top_k,
+            context_budget=budget,
         )
         self.hypothesis_agent = HypothesisGeneratorAgent(
             config=self.config,
             llm_client=self.llm_client,
+            context_budget=budget,
         )
         self.code_agent = CodeExecutorAgent(
             config=self.config,
@@ -64,6 +75,35 @@ class OrchestratorWorkflow:
         self.synthesize_fn: SynthesizerFn = synthesize_fn or default_mock_synthesize
         self.memory_store_fn = memory_store_fn
         self._graph = self._compile_graph()
+
+    @property
+    def retriever_info(self) -> dict[str, Any]:
+        """Which retriever is in use ("mock", "local" with its counts, or "custom")."""
+        return dict(self._retriever_info)
+
+    def _select_retriever(self, retrieve_fn: RetrieverFn | None) -> RetrieverFn | None:
+        if retrieve_fn is not None:
+            self._retriever_info: dict[str, Any] = {"retriever": "custom"}
+            return retrieve_fn
+        if self.config.retriever == "local":
+            from rag.factory import build_local_retriever  # lazy: rag imports orchestrator
+
+            local = build_local_retriever(
+                self.config.ingest_db_path, dimension=self.config.embedding_dimension
+            )
+            self._retriever_info = {"retriever": "local", **local.info.to_dict()}
+            return local.retriever
+        self._retriever_info = {"retriever": "mock"}
+        return None  # the Literature Reviewer's default mock retriever
+
+    def _budget_from_config(self) -> Any:
+        from rag.context import ContextBudget  # lazy: rag imports orchestrator
+
+        return ContextBudget(
+            max_words=self.config.context_max_words,
+            max_chunks=self.config.context_max_chunks,
+            max_chunks_per_paper=self.config.context_max_chunks_per_paper,
+        )
 
     def _logger_for(self, state: PipelineState) -> RunLogger:
         return RunLogger(run_id=state["run_id"], log_dir=self.config.log_dir)

@@ -7,7 +7,7 @@ An autonomous multi-agent scientific discovery system built with **LangGraph**, 
 | # | Module | Branch | Status |
 | --- | --- | --- | --- |
 | 1 | Orchestration & Agent Framework (Team Lead) | `feature/orchestration` | Implemented (LangGraph workflow, agents, contracts, checkpointing, CI) |
-| 2 | Data Ingestion, Vector DB, RAG & Memory | `feature/ingestion-vectordb` | Skeleton ready (mock adapter active in Module 1) |
+| 2 | Data Ingestion, Vector DB, RAG & Memory | `feature/ingestion-vectordb` | Implemented: ArXiv/PubMed ingestion, SQLite metadata store, in-memory vector store, retriever, context budget and citation grounding checks (opt-in via `RETRIEVER=local`). Pending: real embedding model and Milvus/Pinecone, full-text PDFs, memory |
 | 3 | Secure Code Sandbox & RL Self-Debugging | `feature/sandbox-rl` | Skeleton ready (mock adapter active in Module 1) |
 | 4 | Multimodal Ingestion & Statistical Critic | `Module4` (`feature/multimodal-critic`) | Implemented independently; adapter ready in `src/orchestrator/adapters.py` |
 | 5 | Synthesis, Dashboard & Evaluation | `feature/synthesis-dashboard` | Initial draft on branch; `LogEvent` schema standardized by Module 1 |
@@ -39,7 +39,34 @@ An autonomous multi-agent scientific discovery system built with **LangGraph**, 
    python -m orchestrator --resume <run_id>
    ```
 
-4. **Run linter and tests:**
+4. **(Optional) Use real ingested papers instead of the built-in demo chunks:**
+
+   The default `RETRIEVER=mock` uses built-in demo chunks and needs no network. To use real
+   papers, first ingest them into the local SQLite database (this step needs internet access):
+   ```bash
+   python -m ingestion arxiv --query "small-sample regularization" --max-results 20
+   python -m ingestion pubmed --query "small sample regularization neural network" --max-results 20
+   python -m ingestion stats
+   ```
+   Then run the pipeline against that database:
+   ```bash
+   python -m orchestrator --topic "Small-sample regularization in neural networks" --retriever local
+   ```
+   - The database defaults to `data/processed/papers.sqlite3` (git-ignored). Use `--db <path>` on
+     both commands, or set `INGEST_DB_PATH`, to use another file.
+   - PubMed settings `NCBI_API_KEY`, `NCBI_EMAIL` and `NCBI_TOOL` are optional and are read from the
+     environment. Put real values only in your local `.env`.
+   - **Local retrieval is keyword-like, not semantic.** It currently uses `FakeEmbedder` (word
+     hashing), so results match shared words, not meaning. A real embedding model is pending.
+   - The vector index is rebuilt in memory from the database at each start; the orchestrator
+     never changes the stored papers.
+   - The JSON summary printed at the end includes `retriever` (which retriever ran and, for local,
+     paper and chunk counts) and `grounding` (citation checks). A grounding status of `"ok"` means
+     the citations are valid ids with some word overlap; it does **not** mean the claims are true.
+   - If the database is missing or empty, or a hypothesis cites an unknown chunk id, the CLI prints
+     a JSON error and exits with code 1. See [`docs/contracts.md`](docs/contracts.md) §7.
+
+5. **Run linter and tests:**
    ```bash
    ruff check src tests
    pytest
