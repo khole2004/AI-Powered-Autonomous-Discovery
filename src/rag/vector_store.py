@@ -304,6 +304,8 @@ class VectorStore(Protocol):
 
     def get_many(self, chunk_ids: Iterable[str]) -> dict[str, VectorRecord]: ...
 
+    def chunk_ids(self, paper_id: str | None = None) -> list[str]: ...
+
     def count(self) -> int: ...
 
     def search(
@@ -474,6 +476,19 @@ class InMemoryVectorStore:
         ids = self._check_ids(chunk_ids)
         with self._lock:
             return {cid: self._records[cid] for cid in ids if cid in self._records}
+
+    def chunk_ids(self, paper_id: str | None = None) -> list[str]:
+        """Stored chunk ids, of one paper or (None) of all, in (paper_id, index, chunk_id)
+        order. An unknown paper gives []. Used to find obsolete and orphaned chunks."""
+        if paper_id is not None and not isinstance(paper_id, str):
+            raise TypeError(f"paper_id must be a string or None, got {type(paper_id).__name__}")
+        with self._lock:
+            snapshot = [
+                r
+                for r in self._records.values()
+                if paper_id is None or r.metadata.paper_id == paper_id
+            ]
+        return [r.chunk_id for r in sorted(snapshot, key=lambda r: r.metadata.order_key())]
 
     def records(self) -> list[VectorRecord]:
         """Every stored record in the deterministic (paper_id, index, chunk_id) order."""

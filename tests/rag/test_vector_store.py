@@ -578,6 +578,47 @@ def test_records_use_numeric_index_order(store):
     ]
 
 
+def test_chunk_ids_lists_one_paper_or_all_in_numeric_order(store):
+    store.add(
+        [record("pubmed:5", 0)]
+        + [record("pubmed:1", n) for n in (10, 2, 0)]
+        + [chart("module4:run-7#fig2")]
+    )
+    assert store.chunk_ids("pubmed:1") == ["pubmed:1#c0", "pubmed:1#c2", "pubmed:1#c10"]
+    assert store.chunk_ids("module4:run-7") == ["module4:run-7#fig2"]
+    assert store.chunk_ids() == [
+        "module4:run-7#fig2",
+        "pubmed:1#c0",
+        "pubmed:1#c2",
+        "pubmed:1#c10",
+        "pubmed:5#c0",
+    ]
+    assert store.chunk_ids(None) == store.chunk_ids()
+    assert store.chunk_ids() == [r.chunk_id for r in store.records()]
+
+
+def test_chunk_ids_of_unknown_paper_or_empty_store_is_empty(store):
+    assert store.chunk_ids() == []
+    assert store.chunk_ids("pubmed:1") == []
+    store.add([record("pubmed:1", 0)])
+    assert store.chunk_ids("pubmed:2") == []
+    assert store.chunk_ids("") == []
+
+
+def test_chunk_ids_follows_writes_and_deletes(store):
+    store.add([record("pubmed:1", n) for n in range(3)])
+    store.delete(["pubmed:1#c1"])
+    assert store.chunk_ids("pubmed:1") == ["pubmed:1#c0", "pubmed:1#c2"]
+    store.delete_paper("pubmed:1")
+    assert store.chunk_ids("pubmed:1") == []
+
+
+@pytest.mark.parametrize("bad", [5, b"pubmed:1", ["pubmed:1"]])
+def test_chunk_ids_refuses_non_string_paper_id(store, bad):
+    with pytest.raises(TypeError, match="paper_id must be a string or None"):
+        store.chunk_ids(bad)
+
+
 # ---- search ---------------------------------------------------------------------------------
 
 
