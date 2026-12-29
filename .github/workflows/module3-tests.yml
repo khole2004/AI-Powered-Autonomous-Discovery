@@ -1,4 +1,4 @@
-name: Integrate Module 3 and add CI workflow
+name: Module 3 and Module 5 Integration Tests
 
 on:
   push:
@@ -13,7 +13,7 @@ on:
 
 jobs:
   test:
-    name: Run Module 3 Tests
+    name: Run Module 3 and Module 5 Tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -29,11 +29,15 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pytest numpy pandas scipy scikit-learn matplotlib
+          pip install pytest numpy pandas scipy scikit-learn matplotlib jsonschema
 
       - name: Build secure Docker sandbox
         run: docker build -f "module 3/src/sandbox/Dockerfile" -t secure-sandbox "module 3"
 
       - name: Run Module 3 test suite
         working-directory: "module 3"
-        run: python -m pytest tests/ -v
+        run: python -m pytest tests/ Autonomous-Scientific-Agent/ -v
+
+      - name: Run Module 5 integration tests
+        working-directory: "module 5"
+        run: python -m pytest test_module5_integration.py -v

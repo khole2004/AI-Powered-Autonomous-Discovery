@@ -1,71 +1,76 @@
-Module 5: Synthesis, Dashboard and Evaluation
+# Module 5: Synthesis, Dashboard and Evaluation
 
-Overview
+## Overview
 
-Module 5 is responsible for synthesizing research paper information, displaying statistical evaluation results, and presenting the processed information through an interactive web dashboard.
+Module 5 integrates research synthesis, Module 3 execution results,
+Module 4 statistical critic reports, and an interactive Streamlit dashboard.
 
-This module is part of the AI-Powered Autonomous Discovery System, which uses LLMs, Multi-Agent Architecture, RAG, and Reinforcement Learning to support autonomous scientific research.
+## Main Components
 
-Main Components
+### 1. Research Synthesis
+File: `synthesis.py`
 
-1. Research Synthesis
+- Reads and validates the Module 5 v1 handoff.
+- Preserves research content when available.
+- Preserves Module 3 execution details and resource usage.
+- Preserves experiment run records and metric summaries.
+- Preserves the original Module 4 critic verdict.
 
-- Reads extracted research paper information.
-- Generates a structured research summary.
-- Displays paper ID, extracted text, total images, and total tables.
-- Saves the synthesis results in JSON format.
+Output: `synthesis_output.json`
 
-File: "synthesis.py"
+### 2. Statistical Evaluation
+File: `evaluation.py`
 
-Output: "synthesis_output.json"
+- Reads synthesis output.
+- Preserves the original Module 4 verdict.
+- Displays critic explanation, summary and entries.
+- Identifies unavailable statistical fields without inventing values.
 
-2. Statistical Evaluation
+Output: `evaluation_output.json`
 
-- Reads statistical evaluation information.
-- Displays test name, p-value, confidence interval, and verdict.
-- Identifies missing evaluation fields.
-- Saves evaluation results in JSON format.
+### 3. Streamlit Dashboard
+File: `dashboard.py`
 
-File: "evaluation.py"
+- Displays execution status and job information.
+- Displays duration, attempts and resource usage.
+- Presents experiment metrics and run records.
+- Displays critic findings and evaluation verdict.
+- Provides synthesis and evaluation report downloads.
 
-Output: "evaluation_output.json"
+## Installation
 
-3. Research Synthesis Dashboard
+From the repository root:
 
-- Provides a web-based interface using Streamlit.
-- Displays research paper details.
-- Shows extracted content and image/table counts.
-- Presents statistical evaluation results.
-- Displays processing status.
+```bash
+python -m pip install -r "module 5/requirements.txt"
+```
 
-File: "dashboard.py"
+## Generate Reports
 
-Project Files
+From the repository root:
 
-- "read_input.py" – Reads input JSON data.
-- "sample_input.json" – Sample research paper input.
-- "synthesis.py" – Generates research summaries.
-- "synthesis_output.json" – Stores synthesis results.
-- "evaluation.py" – Processes statistical evaluation information.
-- "evaluation_output.json" – Stores evaluation results.
-- "dashboard.py" – Displays results through a Streamlit dashboard.
+```bash
+python "module 5/synthesis.py"
+python "module 5/evaluation.py"
+```
 
-Installation
+## Run Dashboard
 
-Install the required library:
-
-python -m pip install streamlit
-
-Run the Dashboard
-
-From the project root directory, run:
-
+```bash
 python -m streamlit run "module 5/dashboard.py"
+```
 
-The dashboard will open in your web browser.
+## Integration Validation
 
-Current Status
+The integration uses actual j-005 execution data.
 
-Research synthesis, statistical evaluation output generation, and the Streamlit dashboard have been implemented and tested using sample input data.
+The Module 4 verdict remains `inconclusive`.
+Unavailable statistical values remain unavailable when the input does not support them.
 
-Note: Integration with the actual outputs from other modules will be updated when their final data formats are available.
+Research content is marked unavailable when no PDF or extracted content is supplied.
+
+Run integration tests:
+
+```bash
+python -m pytest "module 5/test_module5_integration.py" -v
+```

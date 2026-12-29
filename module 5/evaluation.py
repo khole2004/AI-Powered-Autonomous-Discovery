@@ -3,39 +3,72 @@ from pathlib import Path
 
 
 def evaluate_research(synthesis_data):
+    """
+    Evaluate Module 5 synthesis output while preserving
+    the original Module 4 critic verdict.
+    """
 
-    evaluation = synthesis_data.get(
-        "evaluation_summary", {}
-    )
+    evaluation = synthesis_data.get("evaluation_summary") or {}
 
-    p_value = evaluation.get("p_value")
-    confidence_interval = evaluation.get(
-        "confidence_interval"
-    )
-    verdict = evaluation.get("verdict", "pending")
+    # Preserve the critic report exactly, including null.
+    critic_report = evaluation.get("critic_report")
 
+    if critic_report is None:
+        verdict = None
+        evaluation_status = "No review run"
+        explanation = "Module 4 critic review was not available."
+        summary = None
+        entries = []
+    else:
+        verdict = critic_report.get("verdict")
+        explanation = critic_report.get("explanation")
+        summary = critic_report.get("summary")
+        entries = critic_report.get("entries", [])
+
+        if verdict == "inconclusive":
+            evaluation_status = "Inconclusive"
+        elif verdict == "incomplete":
+            evaluation_status = "Incomplete"
+        elif verdict in (
+            "issues_found",
+            "concerns",
+            "no_issues_detected"
+        ):
+            evaluation_status = "Reviewed"
+        else:
+            raise ValueError(
+                f"Invalid critic verdict: {verdict!r}"
+            )
+
+    # Collect unavailable statistical fields without
+    # changing the critic verdict.
     missing_fields = []
 
-    if p_value is None:
-        missing_fields.append("p_value")
-
-    if confidence_interval is None:
-        missing_fields.append("confidence_interval")
-
-    if verdict == "pending":
-        evaluation_status = "Pending"
-    elif missing_fields:
-        evaluation_status = "Incomplete"
-    else:
-        evaluation_status = "Available"
+    for entry in entries:
+        for field in entry.get("unavailable_fields", []):
+            if field not in missing_fields:
+                missing_fields.append(field)
 
     report = {
+        "schema_version": synthesis_data.get("schema_version"),
+        "job_id": synthesis_data.get("job_id"),
         "paper_id": synthesis_data.get("paper_id"),
+
         "evaluation_status": evaluation_status,
-        "test_name": evaluation.get("test_name"),
-        "p_value": p_value,
-        "confidence_interval": confidence_interval,
         "verdict": verdict,
+        "explanation": explanation,
+
+        "summary": summary,
+        "entries": entries,
+        "critic_report": critic_report,
+
+        "execution_summary": synthesis_data.get(
+            "execution_summary", {}
+        ),
+        "metrics_summary": synthesis_data.get(
+            "metrics_summary", {}
+        ),
+
         "missing_fields": missing_fields
     }
 
@@ -49,6 +82,11 @@ def main():
     input_file = folder / "synthesis_output.json"
     output_file = folder / "evaluation_output.json"
 
+    if not input_file.exists():
+        raise FileNotFoundError(
+            f"Synthesis output not found: {input_file}"
+        )
+
     with open(input_file, "r", encoding="utf-8") as file:
         synthesis_data = json.load(file)
 
@@ -58,6 +96,11 @@ def main():
         json.dump(report, file, indent=4)
 
     print("Evaluation Report Generated Successfully!")
+    print(f"Job ID: {report['job_id']}")
+    print(f"Paper ID: {report['paper_id']}")
+    print(f"Verdict: {report['verdict']}")
+    print(f"Status: {report['evaluation_status']}")
+
     print(json.dumps(report, indent=4))
 
 
