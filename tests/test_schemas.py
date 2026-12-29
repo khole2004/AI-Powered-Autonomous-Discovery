@@ -160,7 +160,13 @@ class TestCriticReportSchema(unittest.TestCase):
         text = (CRITIC_SCHEMA["title"] + " " + CRITIC_SCHEMA["description"]).lower()
         self.assertIn("provisional", text)
         self.assertIn("temporary", text)
-        self.assertIn("has not been received", text)
+        # It names the one verified Module 3 format and its limits; it does
+        # not claim general Module 3 compatibility or a formal contract.
+        self.assertIn("module3-ml-metrics-v2", text)
+        self.assertIn("j-005", text)
+        self.assertIn("not verified", text)
+        self.assertIn("has not published a formal executionresult contract", text)
+        self.assertNotIn("schema has not been received", text)
 
 
 class TestModule4OutputSchemas(unittest.TestCase):

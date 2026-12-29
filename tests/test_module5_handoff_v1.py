@@ -758,5 +758,82 @@ class TestWritingAndCommandLine(unittest.TestCase):
                              "module5-handoff-v1")
 
 
+# ===========================================================================
+# ACTUAL j-005 output, REVISED 2026-12-15 (tests/fixtures/module3_actual_rev2/)
+# ===========================================================================
+
+REV2 = Path(__file__).resolve().parent / "fixtures" / "module3_actual_rev2" / "outputs"
+REV2_EXEC = REV2 / "execution_result.json"
+REV2_METRICS = REV2 / "j-005" / "metrics.json"
+
+
+class TestActualRev2J005(unittest.TestCase):
+    """Module 3's revised real j-005 files -> Module 4 output -> v1."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.execution = json.loads(REV2_EXEC.read_text(encoding="utf-8"))
+        cls._tmp = tempfile.TemporaryDirectory()
+        out = Path(cls._tmp.name) / "j-005"
+        with contextlib.redirect_stdout(io.StringIO()):
+            orch.run_module4(output_dir=out, generated_at=FIXED, execution_result=REV2_EXEC,
+                             module3_metrics=REV2_METRICS, vlm_mode="off")
+        cls.module4_output = out / orch.OUTPUT_FILE_NAME
+        cls.handoff = v1.build_module5_handoff_v1(REV2_EXEC, REV2_METRICS,
+                                                  module4_output=cls.module4_output,
+                                                  generated_at=FIXED)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def test_valid_against_v1_schema_and_critic_report_schema(self):
+        self.assertEqual(v1.validate_handoff_v1(self.handoff), [])
+        self.assertEqual(validate(json.loads(json.dumps(self.handoff)), V1_SCHEMA), [])
+
+    def test_duration_s_and_resource_usage_are_verbatim(self):
+        block = self.handoff["execution_result"]
+        self.assertEqual(block["duration_s"], 22.033)
+        self.assertEqual(block["resource_usage"], self.execution["resource_usage"])
+        expected = {k: v for k, v in self.execution.items()
+                    if k not in ("job_id", "paper_id", "hypothesis_id", "history", "metrics")}
+        self.assertEqual(block, expected)
+
+    def test_runs_keep_the_six_v1_fields_execution_time_stays_in_module4_output(self):
+        runs = self.handoff["raw_metrics"]["runs"]
+        self.assertEqual([set(r) for r in runs], [RUN_FIELDS] * 3)
+        self.assertEqual([r["metrics"] for r in runs],
+                         [h["metrics"] for h in self.execution["history"]])
+        output = json.loads(self.module4_output.read_text(encoding="utf-8"))
+        self.assertEqual([r["extra"] for r in output["critic"]["module3"]["runs"]],
+                         [{"execution_time": h["execution_time"]}
+                          for h in self.execution["history"]])
+
+    def test_fresh_critic_report_is_module4_outputs_own_and_inconclusive(self):
+        output = json.loads(self.module4_output.read_text(encoding="utf-8"))
+        report = self.handoff["critic_report"]
+        self.assertEqual(report, output["critic"]["critic_report"])
+        self.assertEqual((report["job_id"], report["verdict"]), ("j-005", "inconclusive"))
+        self.assertEqual({e["verdict"] for e in report["entries"]}, {"inconclusive"})
+
+    def test_extracted_content_is_unavailable_not_invented(self):
+        self.assertEqual(self.handoff["extracted_content"], v1.empty_extracted_content())
+
+    def test_old_module4_output_is_refused_with_the_revised_files(self):
+        # A review of the FIRST files must not be paired with the revised runs.
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            orch.run_module4(output_dir=Path(tmp) / "j-005", generated_at=FIXED,
+                             execution_result=ACTUAL_EXEC, module3_metrics=ACTUAL_METRICS)
+            old = Path(tmp) / "j-005" / orch.OUTPUT_FILE_NAME
+            with self.assertRaisesRegex(v1.HandoffError, "run records differ"):
+                v1.build_module5_handoff_v1(REV2_EXEC, REV2_METRICS, module4_output=old)
+
+    def test_no_machine_paths(self):
+        text = json.dumps(self.handoff)
+        for bad in ("lenovo", "Users", ":\\\\"):
+            with self.subTest(text=bad):
+                self.assertNotIn(bad, text)
+
+
 if __name__ == "__main__":
     unittest.main()

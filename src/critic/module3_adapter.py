@@ -43,6 +43,15 @@ How the real format is read
     existence): it may point anywhere on this machine. Only a relative path
     that stays inside the artifact folder (the folder that holds
     outputs/) is checked for existence; nothing is ever opened or read.
+  * resource_usage (process metadata: peak_memory_bytes, peak_cpu_percent,
+    resource_monitoring_available) may appear at the top of
+    execution_result.json, inside execution_result.metrics and at the top of
+    metrics.json. Each copy is type-checked; all copies present must be
+    identical (else SchemaError). It is kept under module3.resource_usage and
+    is never reviewed. Older files without it are read exactly as before.
+  * Per-run fields the adapter does not know (e.g. "execution_time") are
+    kept verbatim in that run's "extra"; the copies must agree like the
+    rest of the run record.
 
 ----------------------------------------------------------------------------
 What it returns
@@ -58,8 +67,11 @@ What it returns
             error, artifacts, extra}]
     metric_summary: {name: {mean, std, run_values, unlinked_values, derived}}
     execution (stdout, stderr, exit_code, duration_s, attempts, total_reward),
-    reported_counts, std_convention, artifact_paths, comparison_metadata,
-    input_format, verified_against_real_files, unmapped_fields, notes
+    resource_usage ({peak_memory_bytes, peak_cpu_percent,
+                     resource_monitoring_available, extra} or null),
+    resource_usage_copies_checked, reported_counts, std_convention,
+    artifact_paths, comparison_metadata, input_format,
+    verified_against_real_files, unmapped_fields, notes
 
 Mapping into the internal format used by the checks:
 
@@ -114,6 +126,12 @@ ADAPTER_VERSION = "module3-adapter-v1"
 # unknown fields; their three copies of the run data agree; and they pass
 # through CriticAgent and the orchestrator (tests/test_module3_adapter.py,
 # TestActualFiles and TestActualIntegration).
+# Also checked: Module 3's REVISED j-005 files of 2026-12-15 (commit 9861532
+# on integration/module3-module5; same format name), which add a
+# resource_usage record (three agreeing copies) and a per-run
+# execution_time. They are in tests/fixtures/module3_actual_rev2/ and are
+# tested by TestActualRev2Files and TestActualRev2Integration. Their metric
+# values, seeds, statuses and summaries are identical to the first files.
 #
 # An input counts as verified (module3.verified_against_real_files = True,
 # is_temporary_schema = False) ONLY when it is in that format AND the job and
@@ -133,7 +151,8 @@ VERIFIED_SCOPE = (
     "Successful Module 3 output only: execution_result.json and "
     "<job_id>/metrics.json (metrics schema_version module3-ml-metrics-v2) "
     "with job and run status 'success', checked against the actual Module 3 "
-    "files of job j-005.")
+    "files of job j-005 (as received 2026-12-14, and Module 3's revision of "
+    "2026-12-15 that adds resource_usage and per-run execution_time).")
 NOT_VERIFIED = (
     "timed-out jobs or runs (only Module 3's proposed timeout shape has been "
     "tested; no real timeout output received or contract confirmed)",
@@ -164,6 +183,14 @@ VERSION_KEYS = ("schema_version",)
 TOTAL_RUNS_KEYS = ("total_runs",)
 SUCCESSFUL_RUNS_KEYS = ("successful_runs",)
 SAMPLE_SIZES_KEYS = ("sample_sizes",)
+RESOURCE_USAGE_KEYS = ("resource_usage",)
+
+# Fields of a resource_usage record (real j-005 files of 2026-12-15). It
+# describes the PROCESS, not the experiment: it is type-checked,
+# cross-checked and kept under module3.resource_usage, and never reviewed.
+# Fields not listed here are kept verbatim under its "extra".
+RESOURCE_USAGE_FIELDS = ("peak_memory_bytes", "peak_cpu_percent",
+                         "resource_monitoring_available")
 
 # Formats seen in REAL Module 3 output (see IS_VERIFIED).
 VERIFIED_SCHEMA_VERSIONS = ("module3-ml-metrics-v2",)
@@ -174,7 +201,7 @@ VERIFIED_SCHEMA_VERSIONS = ("module3-ml-metrics-v2",)
 CONTAINER_KEYS = {"summary", "runs", "history", "comparisons",
                   "comparison_metadata", "total_runs", "successful_runs",
                   "sample_sizes", "job_id", "paper_id", "hypothesis_id",
-                  "schema_version"}
+                  "schema_version", "resource_usage"}
 
 # Process fields of the DRAFT ExecutionResult contract in Module 1's branch
 # feature/orchestration (src/orchestrator/contracts.py, docs/contracts.md
@@ -219,7 +246,7 @@ _TOP_LEVEL = (set().union(*ID_KEYS.values()) | set(STATUS_KEYS)
               | set(SUCCESSFUL_RUNS_KEYS) | set(SAMPLE_SIZES_KEYS)
               | set(SAMPLE_SIZE_KEYS) | set(ARTIFACT_KEYS)
               | set(COMPARISON_KEYS) | set(VERSION_KEYS)
-              | set(EXECUTION_FIELDS))
+              | set(EXECUTION_FIELDS) | set(RESOURCE_USAGE_KEYS))
 _RUN_LEVEL = (set(RUN_ID_KEYS) | set(SEED_KEYS) | set(RUN_STATUS_KEYS)
               | set(SAMPLE_SIZE_KEYS) | set(RUN_METRICS_KEYS)
               | set(ERROR_KEYS) | set(ARTIFACT_KEYS))
@@ -434,6 +461,33 @@ def _parse_execution(data, label):
     return execution
 
 
+def _parse_resource_usage(raw, where):
+    """
+    Module 3's process resource record, type-checked; None when absent.
+    peak_memory_bytes: whole number >= 0 or null; peak_cpu_percent: number
+    >= 0 or null (not capped at 100: one process may use several cores);
+    resource_monitoring_available: true, false or null. Other fields are kept
+    verbatim under "extra". Nothing is converted or derived.
+    """
+    if raw is _MISSING or raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise SchemaError(f"{where} must be an object, got {raw!r}.")
+    memory = _whole_number(raw.get("peak_memory_bytes"),
+                           f"{where}.peak_memory_bytes", 0)
+    cpu = _number(raw.get("peak_cpu_percent"), f"{where}.peak_cpu_percent")
+    if cpu is not None and cpu < 0:
+        raise SchemaError(f"{where}.peak_cpu_percent cannot be negative, got {cpu!r}.")
+    available = raw.get("resource_monitoring_available")
+    if available is not None and not isinstance(available, bool):
+        raise SchemaError(f"{where}.resource_monitoring_available must be true, "
+                          f"false or null, got {available!r}.")
+    return {"peak_memory_bytes": memory, "peak_cpu_percent": cpu,
+            "resource_monitoring_available": available,
+            "extra": {k: copy.deepcopy(v) for k, v in raw.items()
+                      if k not in RESOURCE_USAGE_FIELDS}}
+
+
 def _combine_summaries(a, b, where):
     """Per-metric union of two parsed summaries; equal values must agree."""
     combined = copy.deepcopy(a)
@@ -514,6 +568,8 @@ def _parse_document(data, label):
         "comparisons": None if comparisons is _MISSING else copy.deepcopy(comparisons),
         "schema_version": None if version is _MISSING else version,
         "execution": _parse_execution(data, label),
+        "resource_usage": _parse_resource_usage(_pick(data, RESOURCE_USAGE_KEYS, label),
+                                                f"{label}.resource_usage"),
         "unmapped": {k: copy.deepcopy(v) for k, v in data.items()
                      if k not in _TOP_LEVEL},
     }
@@ -547,6 +603,7 @@ def _merge(docs):
               "runs": None, "runs_source": None, "summary": {},
               "sample_size": None, "artifacts": {}, "comparisons": None,
               "schema_versions": {}, "execution": {}, "unmapped": {},
+              "resource_usage": None, "resource_usage_copies": [],
               "counts": {"total_runs": None, "successful_runs": None,
                          "sample_sizes": None},
               "run_copies": []}
@@ -596,6 +653,15 @@ def _merge(docs):
             merged["status_reported"][label] = doc["status_reported"]
         if doc["schema_version"] is not None:
             merged["schema_versions"][label] = doc["schema_version"]
+        if doc["resource_usage"] is not None:
+            where = f"{label}.resource_usage"
+            if merged["resource_usage"] is None:
+                merged["resource_usage"] = doc["resource_usage"]
+            elif merged["resource_usage"] != doc["resource_usage"]:
+                raise SchemaError(f"{merged['resource_usage_copies'][0]} and {where} "
+                                  "differ. They may describe different runs; refusing "
+                                  "to choose one.")
+            merged["resource_usage_copies"].append(where)
         if doc["execution"]:
             merged["execution"][label] = doc["execution"]
         if doc["unmapped"]:
@@ -928,6 +994,20 @@ def parse_module3_result(execution_result, metrics=None, sources=None,
         notes.append(f"The job status is '{merged['status']}': its metrics are "
                      "preserved but must not be reviewed as a finished experiment.")
 
+    resource_usage = merged["resource_usage"]
+    if resource_usage is not None:
+        copies = merged["resource_usage_copies"]
+        agree = " (all copies agree)" if len(copies) > 1 else ""
+        notes.append(f"resource_usage was reported in {len(copies)} place(s){agree}; "
+                     "it is process metadata, kept under module3.resource_usage "
+                     "and not reviewed.")
+        if resource_usage["resource_monitoring_available"] is False:
+            notes.append("Module 3 reports resource monitoring as unavailable; "
+                         "its resource_usage values may be missing or incomplete.")
+        if resource_usage["extra"]:
+            notes.append(f"resource_usage has field(s) not known to the adapter, "
+                         f"kept verbatim: {sorted(resource_usage['extra'])}.")
+
     artifact_paths = _artifact_paths(merged["artifacts"], artifact_base_dir)
     missing = [a["path"] for a in artifact_paths if a["accessible"] is False]
     unchecked = [a["path"] for a in artifact_paths if a["accessible"] is None]
@@ -1021,6 +1101,8 @@ def parse_module3_result(execution_result, metrics=None, sources=None,
             "comparisons_checked": comparisons_checked,
             "input_schema_versions": merged["schema_versions"],
             "execution": copy.deepcopy(merged["execution"]),
+            "resource_usage": copy.deepcopy(resource_usage),
+            "resource_usage_copies_checked": list(merged["resource_usage_copies"]),
             "unmapped_fields": merged["unmapped"],
             "notes": notes,
             "sources": list(sources) if sources else [],

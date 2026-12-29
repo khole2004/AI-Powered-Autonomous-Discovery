@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "module4-critic-report-v0",
   "title": "Module 4 Critic Report (PROVISIONAL, report_version module4-critic-report-v0)",
-  "description": "Describes the JSON produced by src/critic/report.py (build_critic_report / save_report / --json) as currently implemented. PROVISIONAL - NOT a final contract: the input is still Module 4's temporary test schema 'module4-temporary-test-schema-v0', because Module 3's actual ExecutionResult schema has not been received. Fields or values may change when Module 3 integration is done. Derived from the generated sample module4_sample_critic_report.json and the code paths in report.py / stats_checks.py.",
+  "description": "Describes the JSON produced by src/critic/report.py (build_critic_report / save_report / --json) as currently implemented. PROVISIONAL - NOT a final contract. The input is either Module 4's temporary test schema 'module4-temporary-test-schema-v0' or real Module 3 output read by src/critic/module3_adapter.py: successful output in format 'module3-ml-metrics-v2', verified on the actual j-005 files only (received 2026-12-14, revised 2026-12-15). schema_version and is_temporary_schema say which input was reviewed. Module 3 has not published a formal ExecutionResult contract, and timed-out or failed output is not verified. Fields or values may change as integration continues. Derived from the generated sample module4_sample_critic_report.json and the code paths in report.py / stats_checks.py.",
   "type": "object",
   "additionalProperties": false,
   "required": [

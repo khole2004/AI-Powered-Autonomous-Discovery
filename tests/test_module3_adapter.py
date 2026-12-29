@@ -1071,5 +1071,263 @@ class TestActualIntegration(unittest.TestCase):
         self.assertEqual((handoff["paper_id"], handoff["paper_id_source"]), ("j-005", "provided"))
 
 
+# ===========================================================================
+# ACTUAL Module 3 output, REVISED 2026-12-15 (tests/fixtures/module3_actual_rev2/)
+# ===========================================================================
+
+REV2 = Path(__file__).resolve().parent / "fixtures" / "module3_actual_rev2" / "outputs"
+REV2_EXEC = REV2 / "execution_result.json"
+REV2_METRICS = REV2 / "j-005" / "metrics.json"
+# LF-normalised SHA-256, see the fixture README. execution_result.json is
+# byte-identical to Module 3's file; metrics.json has only its five absolute
+# artifact paths made relative. As received: 15b2bf41e895dc80bd723cc86fbfca8a
+# 558a7e9c06ef7dea422f2563636cb43c.
+REV2_HASHES = {
+    REV2_EXEC: "611d1aabba8775a4cbb9fd7671e56aa402682d6dc231814f4d02483eee7d2a24",
+    REV2_METRICS: "b3e6f9a74aeb3b1e3422ca834e98ade1e2811169024bc7550af4cad8fd4e8ec3",
+}
+REV2_RESOURCES = {"peak_memory_bytes": 123312537, "peak_cpu_percent": 68.97,
+                  "resource_monitoring_available": True}
+REV2_EXECUTION_TIMES = [0.1555, 0.0931, 0.131]
+# A made-up user name: no real one is ever written into a test.
+FAKE_HOME = "C:\\Users\\example-user\\project\\outputs\\j-005\\"
+
+
+def load_rev2():
+    return (json.loads(REV2_EXEC.read_text(encoding="utf-8")),
+            json.loads(REV2_METRICS.read_text(encoding="utf-8")))
+
+
+def resource_copies(execution, metrics):
+    """The three resource_usage records of one (execution, metrics) pair."""
+    return (execution["resource_usage"], execution["metrics"]["resource_usage"],
+            metrics["resource_usage"])
+
+
+class TestActualRev2Files(unittest.TestCase):
+    """Module 3's revised real j-005 files (resource_usage, execution_time)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.parsed = m3.load_module3_result(REV2_EXEC, REV2_METRICS)
+        cls.block = cls.parsed["module3"]
+        cls.execution, cls.metrics = load_rev2()
+
+    def test_fixtures_are_the_files_as_received(self):
+        for path, digest in REV2_HASHES.items():
+            with self.subTest(file=path.name):
+                data = path.read_bytes().replace(b"\r\n", b"\n")
+                self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
+
+    def test_only_the_artifact_paths_were_normalised(self):
+        self.assertEqual(self.metrics["artifacts"], self.execution["artifacts"])
+        for path in (REV2_EXEC, REV2_METRICS):
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(file=path.name):
+                self.assertNotIn(":\\\\", text)
+                self.assertNotIn("Users", text)
+
+    def test_parses_in_the_verified_format(self):
+        self.assertEqual(self.parsed["schema_version"], "module3-ml-metrics-v2")
+        self.assertFalse(self.parsed["is_temporary_schema"])
+        self.assertTrue(self.block["verified_against_real_files"])
+        self.assertIn("2026-12-15", self.block["verification_scope"]["scope"])
+
+    def test_resource_usage_is_typed_cross_checked_and_not_unmapped(self):
+        self.assertEqual(self.block["resource_usage"], {**REV2_RESOURCES, "extra": {}})
+        self.assertEqual(self.block["resource_usage_copies_checked"],
+                         ["execution_result.resource_usage",
+                          "execution_result.metrics.resource_usage",
+                          "metrics.resource_usage"])
+        self.assertEqual(self.block["unmapped_fields"], {})
+        self.assertTrue(any("resource_usage was reported in 3 place(s) (all copies agree)"
+                            in n for n in self.block["notes"]), self.block["notes"])
+
+    def test_resource_usage_is_not_treated_as_a_metric(self):
+        self.assertEqual(sorted(self.block["metric_summary"]), sorted(METRICS))
+        self.assertEqual(sorted(m["name"] for m in self.parsed["metrics"]), sorted(METRICS))
+
+    def test_execution_time_is_kept_verbatim_in_run_extra(self):
+        self.assertEqual([r["extra"] for r in self.block["runs"]],
+                         [{"execution_time": t} for t in REV2_EXECUTION_TIMES])
+        self.assertEqual(self.block["run_copies_checked"],
+                         ["execution_result.history", "execution_result.metrics.runs",
+                          "metrics.runs"])
+
+    def test_duration_s_is_the_revised_value(self):
+        self.assertEqual(self.block["execution"]["execution_result"]["duration_s"], 22.033)
+
+    def test_runs_seeds_statuses_and_summary_equal_the_first_files(self):
+        old = m3.load_module3_result(ACTUAL_EXEC, ACTUAL_METRICS)["module3"]
+        strip = [{k: v for k, v in r.items() if k != "extra"} for r in self.block["runs"]]
+        self.assertEqual(strip, [{k: v for k, v in r.items() if k != "extra"}
+                                 for r in old["runs"]])
+        self.assertEqual(self.block["seeds"], [42, 43, 44])
+        self.assertEqual(self.block["metric_summary"], old["metric_summary"])
+        self.assertEqual(self.block["reported_counts"], old["reported_counts"])
+
+    def test_input_files_are_not_modified(self):
+        before = load_rev2()
+        m3.load_module3_result(REV2_EXEC, REV2_METRICS)
+        self.assertEqual(load_rev2(), before)
+
+
+class TestResourceUsageValidation(unittest.TestCase):
+    """In-memory variants of the revised real files."""
+
+    def parse(self, execution, metrics):
+        return m3.parse_module3_result(execution, metrics)["module3"]
+
+    def test_mismatched_copies_are_refused(self):
+        for index, where in enumerate(("execution_result.resource_usage",
+                                       "execution_result.metrics.resource_usage",
+                                       "metrics.resource_usage")):
+            execution, metrics = load_rev2()
+            resource_copies(execution, metrics)[index]["peak_cpu_percent"] = 70.0
+            with self.subTest(changed=where):
+                with self.assertRaisesRegex(m3.SchemaError, "differ"):
+                    self.parse(execution, metrics)
+
+    def test_mismatch_gives_invalid_input_and_no_verdict(self):
+        execution, metrics = load_rev2()
+        metrics["resource_usage"]["peak_memory_bytes"] = 1
+        result = CriticAgent().review(execution, metrics=metrics, generated_at=FIXED)
+        self.assertEqual(result["outcome"], "invalid_input")
+        self.assertIsNone(result["verdict"])
+
+    def test_invalid_types_are_refused(self):
+        # The SAME bad value in all three copies, so the copies agree and the
+        # error comes from the type check itself (not from the mismatch check).
+        bad = {
+            "not an object (list)": ([], "must be an object"),
+            "not an object (string)": ("123312537", "must be an object"),
+            "memory as string": ({**REV2_RESOURCES, "peak_memory_bytes": "123312537"},
+                                 "peak_memory_bytes"),
+            "memory negative": ({**REV2_RESOURCES, "peak_memory_bytes": -1},
+                                "peak_memory_bytes"),
+            "memory not whole": ({**REV2_RESOURCES, "peak_memory_bytes": 1.5},
+                                 "peak_memory_bytes"),
+            "memory as bool": ({**REV2_RESOURCES, "peak_memory_bytes": True},
+                               "peak_memory_bytes"),
+            "cpu as string": ({**REV2_RESOURCES, "peak_cpu_percent": "68.97"},
+                              "peak_cpu_percent"),
+            "cpu negative": ({**REV2_RESOURCES, "peak_cpu_percent": -0.1},
+                             "peak_cpu_percent cannot be negative"),
+            "cpu not finite": ({**REV2_RESOURCES, "peak_cpu_percent": math.inf},
+                               "peak_cpu_percent"),
+            "monitoring as string": ({**REV2_RESOURCES, "resource_monitoring_available": "yes"},
+                                     "resource_monitoring_available"),
+            "monitoring as int": ({**REV2_RESOURCES, "resource_monitoring_available": 1},
+                                  "resource_monitoring_available"),
+        }
+        for name, (value, message) in bad.items():
+            execution, metrics = load_rev2()
+            for container in (execution, execution["metrics"], metrics):
+                container["resource_usage"] = copy.deepcopy(value)
+            with self.subTest(case=name):
+                with self.assertRaisesRegex(m3.SchemaError, message) as ctx:
+                    self.parse(execution, metrics)
+                self.assertNotIn("differ", str(ctx.exception))
+
+    def test_nulls_cpu_above_100_and_unknown_fields_are_accepted(self):
+        value = {"peak_memory_bytes": None, "peak_cpu_percent": 250.0,
+                 "resource_monitoring_available": None, "gpu_memory_bytes": 7}
+        execution, metrics = load_rev2()
+        for container in (execution, execution["metrics"], metrics):
+            container["resource_usage"] = copy.deepcopy(value)
+        block = self.parse(execution, metrics)
+        self.assertEqual(block["resource_usage"],
+                         {"peak_memory_bytes": None, "peak_cpu_percent": 250.0,
+                          "resource_monitoring_available": None,
+                          "extra": {"gpu_memory_bytes": 7}})
+        self.assertTrue(any("['gpu_memory_bytes']" in n for n in block["notes"]))
+
+    def test_monitoring_unavailable_is_noted(self):
+        execution, metrics = load_rev2()
+        for record in resource_copies(execution, metrics):
+            record["resource_monitoring_available"] = False
+        block = self.parse(execution, metrics)
+        self.assertTrue(any("resource monitoring as unavailable" in n for n in block["notes"]))
+
+    def test_a_copy_may_be_absent(self):
+        execution, metrics = load_rev2()
+        del metrics["resource_usage"]
+        block = self.parse(execution, metrics)
+        self.assertEqual(block["resource_usage_copies_checked"],
+                         ["execution_result.resource_usage",
+                          "execution_result.metrics.resource_usage"])
+        self.assertEqual(block["resource_usage"], {**REV2_RESOURCES, "extra": {}})
+
+    def test_mismatched_execution_time_is_refused(self):
+        execution, metrics = load_rev2()
+        metrics["runs"][1]["execution_time"] = 9.9
+        with self.assertRaisesRegex(m3.SchemaError, "runs differ"):
+            self.parse(execution, metrics)
+
+
+class TestOlderFilesUnchanged(unittest.TestCase):
+    """Backward compatibility: the first j-005 files (no resource_usage)."""
+
+    def test_older_files_have_no_resource_usage_and_no_new_note(self):
+        block = m3.load_module3_result(ACTUAL_EXEC, ACTUAL_METRICS)["module3"]
+        self.assertIsNone(block["resource_usage"])
+        self.assertEqual(block["resource_usage_copies_checked"], [])
+        self.assertEqual(block["unmapped_fields"], {})
+        self.assertEqual([r["extra"] for r in block["runs"]], [{}, {}, {}])
+        self.assertFalse(any("resource_usage" in n for n in block["notes"]))
+
+    def test_revised_files_give_the_same_report_substance(self):
+        old = CriticAgent().review(ACTUAL_EXEC, metrics=ACTUAL_METRICS, generated_at=FIXED)
+        new = CriticAgent().review(REV2_EXEC, metrics=REV2_METRICS, generated_at=FIXED)
+        for key in ("verdict", "summary", "entries", "explanation", "settings",
+                    "schema_version", "is_temporary_schema", "job_id"):
+            with self.subTest(field=key):
+                self.assertEqual(new["critic_report"][key], old["critic_report"][key])
+        self.assertEqual(old["critic_report"]["verdict"], "inconclusive")
+
+
+class TestActualRev2Integration(unittest.TestCase):
+    """The revised files through CriticAgent and the orchestrator."""
+
+    def test_critic_agent_reviews_the_revised_files(self):
+        result = CriticAgent().review(REV2_EXEC, metrics=REV2_METRICS, generated_at=FIXED)
+        self.assertEqual(result["outcome"], "reviewed")
+        self.assertEqual(result["verdict"], "inconclusive")
+        report = result["critic_report"]
+        self.assertEqual(report["job_id"], "j-005")
+        self.assertEqual(report["verdict"], "inconclusive")
+        self.assertEqual({e["verdict"] for e in report["entries"]}, {"inconclusive"})
+        self.assertEqual(validate(json.loads(json.dumps(report)), CRITIC_SCHEMA), [])
+
+    def test_home_folder_paths_never_reach_the_shareable_output(self):
+        execution, metrics = load_rev2()
+        name = "example-user"
+        metrics["artifacts"] = [FAKE_HOME + Path(a).name for a in metrics["artifacts"]]
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            tmp = Path(tmp)
+            (tmp / "in" / "j-005").mkdir(parents=True)
+            (tmp / "in" / "execution_result.json").write_text(json.dumps(execution),
+                                                               encoding="utf-8")
+            (tmp / "in" / "j-005" / "metrics.json").write_text(json.dumps(metrics),
+                                                                encoding="utf-8")
+            # The raw review still holds the path (it is input metadata) ...
+            raw = CriticAgent().review(tmp / "in" / "execution_result.json",
+                                       metrics=tmp / "in" / "j-005" / "metrics.json",
+                                       generated_at=FIXED)
+            self.assertIn(name, json.dumps(raw["module3"]))
+            self.assertNotIn(name, json.dumps(raw["critic_report"]))
+            # ... but nothing the orchestrator writes contains the user name.
+            output = orch.run_module4(output_dir=tmp / "out", generated_at=FIXED,
+                                      execution_result=tmp / "in" / "execution_result.json",
+                                      module3_metrics=tmp / "in" / "j-005" / "metrics.json")
+            written = [p.read_text(encoding="utf-8") for p in (tmp / "out").glob("*.json")]
+        self.assertEqual(validate(json.loads(json.dumps(output)), OUTPUT_SCHEMA), [])
+        self.assertEqual(output["critic"]["verdict"], "inconclusive")
+        self.assertTrue(written)
+        for text in [json.dumps(output)] + written:
+            self.assertNotIn(name, text)
+            self.assertNotIn("C:\\\\Users\\\\example", text)
+
+
 if __name__ == "__main__":
     unittest.main()
