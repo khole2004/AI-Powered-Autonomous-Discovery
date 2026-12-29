@@ -1,0 +1,117 @@
+{
+    "job_id": "ml-test-001",
+    "paper_id": null,
+    "schema_version": "module3-ml-metrics-v2",
+    "total_runs": 3,
+    "successful_runs": 3,
+    "runs": [
+        {
+            "run_id": "run-01-seed-42",
+            "seed": 42,
+            "execution_status": "success",
+            "metrics": {
+                "accuracy": 0.9,
+                "precision": 0.9023569023569024,
+                "recall": 0.9,
+                "f1_score": 0.899749373433584
+            },
+            "sample_size": 30
+        },
+        {
+            "run_id": "run-02-seed-43",
+            "seed": 43,
+            "execution_status": "success",
+            "metrics": {
+                "accuracy": 0.9666666666666667,
+                "precision": 0.9696969696969697,
+                "recall": 0.9666666666666667,
+                "f1_score": 0.9665831244778613
+            },
+            "sample_size": 30
+        },
+        {
+            "run_id": "run-03-seed-44",
+            "seed": 44,
+            "execution_status": "success",
+            "metrics": {
+                "accuracy": 0.9666666666666667,
+                "precision": 0.9696969696969697,
+                "recall": 0.9666666666666667,
+                "f1_score": 0.9665831244778613
+            },
+            "sample_size": 30
+        }
+    ],
+    "metrics": {
+        "accuracy": [
+            0.9,
+            0.9666666666666667,
+            0.9666666666666667
+        ],
+        "f1_score": [
+            0.899749373433584,
+            0.9665831244778613,
+            0.9665831244778613
+        ],
+        "precision": [
+            0.9023569023569024,
+            0.9696969696969697,
+            0.9696969696969697
+        ],
+        "recall": [
+            0.9,
+            0.9666666666666667,
+            0.9666666666666667
+        ]
+    },
+    "summary": {
+        "accuracy": {
+            "mean": 0.9444,
+            "std": 0.0314,
+            "values": [
+                0.9,
+                0.9666666666666667,
+                0.9666666666666667
+            ],
+            "successful_runs": 3
+        },
+        "f1_score": {
+            "mean": 0.9443,
+            "std": 0.0315,
+            "values": [
+                0.899749373433584,
+                0.9665831244778613,
+                0.9665831244778613
+            ],
+            "successful_runs": 3
+        },
+        "precision": {
+            "mean": 0.9473,
+            "std": 0.0317,
+            "values": [
+                0.9023569023569024,
+                0.9696969696969697,
+                0.9696969696969697
+            ],
+            "successful_runs": 3
+        },
+        "recall": {
+            "mean": 0.9444,
+            "std": 0.0314,
+            "values": [
+                0.9,
+                0.9666666666666667,
+                0.9666666666666667
+            ],
+            "successful_runs": 3
+        }
+    },
+    "comparison_metadata": [],
+    "artifacts": [
+        "outputs\\ml-test-001\\metrics.json",
+        "outputs\\ml-test-001\\metrics_accuracy.png",
+        "outputs\\ml-test-001\\metrics_f1_score.png",
+        "outputs\\ml-test-001\\metrics_precision.png",
+        "outputs\\ml-test-001\\metrics_recall.png"
+    ]
+}

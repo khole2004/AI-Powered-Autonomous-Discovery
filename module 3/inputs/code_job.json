@@ -1,0 +1,9 @@
+{
+    "job_id": "j-005",
+    "hypothesis_id": "h-005",
+    "job_type": "ml_experiment",
+    "code": "from sklearn.datasets import load_iris\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.model_selection import train_test_split\nfrom sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score\n\ndef run_experiment(seed):\n    data = load_iris()\n    X_train, X_test, y_train, y_test = train_test_split(data.data, data.target, test_size=0.2, random_state=seed, stratify=data.target)\n    model = RandomForestClassifier(n_estimators=50, random_state=seed)\n    model.fit(X_train, y_train)\n    predictions = model.predict(X_test)\n    return {'metrics': {'accuracy': accuracy_score(y_test, predictions), 'precision': precision_score(y_test, predictions, average='macro'), 'recall': recall_score(y_test, predictions, average='macro'), 'f1_score': f1_score(y_test, predictions, average='macro')}, 'sample_size': len(y_test)}",
+    "timeout_s": 120,
+    "seeds": [42, 43, 44],
+    "requirements": ["scikit-learn"]
+}

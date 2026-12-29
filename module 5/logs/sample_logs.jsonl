@@ -1,0 +1,2 @@
+{"event_id":"e-0001","parent_id":null,"timestamp":"2026-12-09T09:00:00Z","agent":"orchestrator","action":"start_research","input_summary":"Start research workflow","output_summary":"Workflow started","citations":[],"tokens_in":100,"tokens_out":20,"cost_usd":0.001,"duration_s":0.5}
+{"event_id":"e-0002","parent_id":"e-0001","timestamp":"2026-12-09T09:00:02Z","agent":"code_executor","action":"run_code","input_summary":"Run experiment job","output_summary":"Execution completed successfully","citations":[],"tokens_in":200,"tokens_out":50,"cost_usd":0.002,"duration_s":2.0}

@@ -1,0 +1,6 @@
+{
+    "job_id": "cost-test-001",
+    "paper_id": "cost-test-001",
+    "code": "print('Cost tracking integration test passed')",
+    "timeout_s": 15
+}

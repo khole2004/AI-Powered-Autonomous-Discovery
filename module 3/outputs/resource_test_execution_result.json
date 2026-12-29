@@ -1,0 +1,39 @@
+{
+    "job_id": "resource-test-001",
+    "paper_id": "resource-test-001",
+    "hypothesis_id": null,
+    "status": "success",
+    "stdout": "12499997500000\n",
+    "stderr": "",
+    "exit_code": 0,
+    "duration_s": 2.771,
+    "attempts": 1,
+    "total_reward": 1.0,
+    "resource_usage": {
+        "peak_memory_bytes": 4886364,
+        "peak_cpu_percent": 100.43,
+        "resource_monitoring_available": true
+    },
+    "history": [
+        {
+            "attempt": 1,
+            "state": {
+                "error_type": "None",
+                "message": "",
+                "line_number": null
+            },
+            "action": "run_code",
+            "reward": 1.0,
+            "status": "success",
+            "execution_time": 2.7662,
+            "resource_usage": {
+                "peak_memory_bytes": 4886364,
+                "peak_cpu_percent": 100.43,
+                "resource_monitoring_available": true
+            },
+            "stop_reason": null
+        }
+    ],
+    "metrics": {},
+    "artifacts": []
+}

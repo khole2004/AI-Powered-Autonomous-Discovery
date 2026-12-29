@@ -1,0 +1,57 @@
+{
+    "job_id": "debug-test-001",
+    "paper_id": "debug-test-001",
+    "hypothesis_id": null,
+    "status": "success",
+    "stdout": "Hello\n",
+    "stderr": "",
+    "exit_code": 0,
+    "duration_s": 11.464,
+    "attempts": 2,
+    "total_reward": 0.8,
+    "resource_usage": {
+        "peak_memory_bytes": 0,
+        "peak_cpu_percent": 0.0,
+        "resource_monitoring_available": true
+    },
+    "history": [
+        {
+            "attempt": 1,
+            "state": {
+                "error_type": "SyntaxError",
+                "message": "SyntaxError: '(' was never closed",
+                "line_number": 1
+            },
+            "action": "correct_code",
+            "reward": -0.1,
+            "status": "error",
+            "execution_time": 10.5526,
+            "resource_usage": {
+                "peak_memory_bytes": null,
+                "peak_cpu_percent": null,
+                "resource_monitoring_available": false
+            },
+            "stop_reason": null
+        },
+        {
+            "attempt": 2,
+            "state": {
+                "error_type": "None",
+                "message": "",
+                "line_number": null
+            },
+            "action": "run_code",
+            "reward": 0.9,
+            "status": "success",
+            "execution_time": 0.9022,
+            "resource_usage": {
+                "peak_memory_bytes": 0,
+                "peak_cpu_percent": 0.0,
+                "resource_monitoring_available": true
+            },
+            "stop_reason": null
+        }
+    ],
+    "metrics": {},
+    "artifacts": []
+}
