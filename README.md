@@ -73,6 +73,14 @@ An autonomous multi-agent scientific discovery system built with **LangGraph**, 
      repeating the experiment. If the review itself fails (`review_failed`), the run stops with
      status `critic_review_failed`, prints the error and a `resume` command, and exits with
      code 1; resuming retries only the critic review. See [`docs/contracts.md`](docs/contracts.md) §8.
+   - **Real Module 3 / Module 4 (opt-in):** `--sandbox module3` runs jobs with Module 3's
+     `run_job.py` (set `MODULE3_DIR`; needs Docker and the `secure-sandbox` image;
+     `CODE_TIMEOUT_S` at most 120 and `STEP_TIMEOUT_S` above the Module 3 process limit, e.g.
+     661). `--critic module4` runs Module 4's critic in a separate process (set
+     `MODULE4_SRC_DIR` and a `MODULE4_PYTHON` that has scipy and statsmodels; `STEP_TIMEOUT_S`
+     above `MODULE4_TIMEOUT_S`, e.g. 301 for the default 300). Missing settings
+     are reported as a JSON configuration error (exit code 1) before anything runs. See
+     `.env.example` and [`docs/contracts.md`](docs/contracts.md) §8.
 
 5. **Run linter and tests:**
    ```bash

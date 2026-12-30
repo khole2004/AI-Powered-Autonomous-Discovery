@@ -274,3 +274,126 @@ def test_cli_summary_shows_all_three_verdicts(
     assert summary["critic_verdict"] == summary["routing_verdict"] == "accept"
     assert summary["reporting_verdict"] == "accept"
     assert summary["module4_verdict"] is None
+
+
+def test_success_without_metrics_never_reaches_critic_or_synthesis(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, max_iterations=2, max_code_retries=2)
+    sandbox_calls = 0
+    critic_calls = 0
+
+    def no_metrics(job: CodeJob) -> ExecutionResult:
+        nonlocal sandbox_calls
+        sandbox_calls += 1
+        return ExecutionResult(
+            job_id=job.job_id, status="success", exit_code=0, duration_s=1.0, metrics={}
+        )
+
+    def counting_critic(result: ExecutionResult, hyp: Hypothesis) -> CriticReport:
+        nonlocal critic_calls
+        critic_calls += 1
+        return CriticReport(
+            job_id=result.job_id, test="t", verdict="need_more_runs", explanation="x",
+            module4_verdict="inconclusive",
+        )
+
+    state = OrchestratorWorkflow(
+        config=cfg, run_code_fn=no_metrics, critic_fn=counting_critic
+    ).run("No metrics", run_id="nm02")
+    assert state["status"] == "max_iterations_reached"
+    assert critic_calls == 0 and sandbox_calls > 1
+    assert state["final_abstract"] is None
+    assert any("no numeric metric values" in e for e in state["errors"])
+
+
+def test_exit_code_none_result_uses_bounded_retry(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, max_iterations=3, max_code_retries=3)
+    calls = 0
+
+    def timeout_then_ok(job: CodeJob) -> ExecutionResult | dict:
+        nonlocal calls
+        calls += 1
+        if calls == 1:  # Module 3's shape for a sandbox timeout
+            return {
+                "job_id": job.job_id, "status": "timeout", "stdout": "",
+                "stderr": "Execution timed out.", "exit_code": None, "duration_s": 30.1,
+                "attempts": 1, "metrics": {}, "artifacts": [],
+            }
+        return default_mock_run_code(job)
+
+    state = OrchestratorWorkflow(config=cfg, run_code_fn=timeout_then_ok).run(
+        "Timeout retry", run_id="ec01"
+    )
+    assert state["status"] == "completed" and calls == 2
+    assert any("(timeout): Execution timed out." in e for e in state["errors"])
+
+
+def test_success_with_only_module3_bookkeeping_never_reaches_critic(tmp_path: Path) -> None:
+    """D8 regression: `sample_sizes` (a list of numbers) is not a metric."""
+    cfg = _cfg(tmp_path, max_iterations=2, max_code_retries=2)
+    sandbox_calls = 0
+    critic_calls = 0
+
+    def bookkeeping_only(job: CodeJob) -> ExecutionResult:
+        nonlocal sandbox_calls
+        sandbox_calls += 1
+        return ExecutionResult(
+            job_id=job.job_id, status="success", exit_code=0, duration_s=1.0,
+            metrics={
+                "sample_sizes": [30, 30, 30], "total_runs": 3, "successful_runs": 3,
+                "runs": [], "summary": {}, "comparison_metadata": [], "resource_usage": {},
+            },
+        )
+
+    def counting_critic(result: ExecutionResult, hyp: Hypothesis) -> CriticReport:
+        nonlocal critic_calls
+        critic_calls += 1
+        return CriticReport(
+            job_id=result.job_id, test="t", verdict="need_more_runs", explanation="x",
+            module4_verdict="inconclusive",
+        )
+
+    state = OrchestratorWorkflow(
+        config=cfg, run_code_fn=bookkeeping_only, critic_fn=counting_critic
+    ).run("Bookkeeping only", run_id="nm04")
+    assert critic_calls == 0  # never sent to Module 4 review
+    assert state["status"] == "max_iterations_reached" and state["final_abstract"] is None
+    # Bounded retry: more than one attempt, never more than the limits allow.
+    assert 1 < sandbox_calls <= cfg.max_iterations * (cfg.max_code_retries + 1)
+    assert any("no numeric metric values" in e for e in state["errors"])
+
+
+def test_module3_mode_each_need_more_runs_adds_new_seeds(tmp_path: Path) -> None:
+    cfg = _cfg(
+        tmp_path, sandbox="module3", module3_dir=tmp_path, step_timeout_s=661,
+        max_iterations=2, max_code_retries=5,
+    )
+    jobs: list[CodeJob] = []
+    verdicts = iter(["need_more_runs", "need_more_runs", "accept"])
+
+    def sandbox(job: CodeJob) -> ExecutionResult:
+        jobs.append(job)
+        if len(jobs) == 2:  # a failed run between two reviews
+            return ExecutionResult(
+                job_id=job.job_id, status="error", stderr="boom", exit_code=1, duration_s=0.1
+            )
+        return ExecutionResult(
+            job_id=job.job_id, status="success", exit_code=0, duration_s=0.1,
+            metrics={"accuracy": [0.8] * len(job.seeds or [])},
+        )
+
+    def critic(result: ExecutionResult, hyp: Hypothesis) -> CriticReport:
+        verdict = next(verdicts)
+        return CriticReport(
+            job_id=result.job_id, test="t", verdict=verdict, explanation=f"{verdict}: seeds",
+        )
+
+    state = OrchestratorWorkflow(config=cfg, run_code_fn=sandbox, critic_fn=critic).run(
+        "Seed growth", run_id="seed01"
+    )
+    assert state["status"] == "completed"
+    assert [job.seeds for job in jobs] == [
+        [42, 43, 44],
+        [42, 43, 44, 45, 46, 47],  # first need_more_runs: 3 new seeds
+        [42, 43, 44, 45, 46, 47],  # retry after the failed run: same seeds, none lost
+        [42, 43, 44, 45, 46, 47, 48, 49, 50],  # second need_more_runs: 3 more new seeds
+    ]

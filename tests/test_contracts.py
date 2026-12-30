@@ -267,3 +267,21 @@ def test_critic_report_keeps_routing_and_module4_verdicts_apart() -> None:
     assert failed.verdict == "review_failed"
     with pytest.raises(ValidationError):
         CriticReport(job_id="j", test="t", verdict="inconclusive", explanation="x")
+
+
+def test_exit_code_none_is_kept_but_still_required() -> None:
+    result = ExecutionResult(job_id="j", status="timeout", exit_code=None, duration_s=1)
+    assert result.exit_code is None
+    assert result.model_dump(exclude_unset=True)["exit_code"] is None
+    with pytest.raises(ValidationError):
+        ExecutionResult.model_validate({"job_id": "j", "status": "error", "duration_s": 1})
+
+
+def test_code_job_job_type_and_seeds() -> None:
+    job = CodeJob(job_id="j", hypothesis_id="h", code="x", job_type="ml_experiment", seeds=[42, 43])
+    assert (job.job_type, job.seeds) == ("ml_experiment", [42, 43])
+    plain = CodeJob(job_id="j", hypothesis_id="h", code="x")
+    assert (plain.job_type, plain.seeds) == (None, None)
+    for bad in ([], [1, 1], [True, 2], ["1"]):
+        with pytest.raises(ValidationError):
+            CodeJob(job_id="j", hypothesis_id="h", code="x", seeds=bad)

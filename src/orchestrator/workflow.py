@@ -21,6 +21,7 @@ from orchestrator.agents import (
     HypothesisGeneratorAgent,
     LiteratureReviewerAgent,
 )
+from orchestrator.agents.code_executor import is_reviewable
 from orchestrator.checkpoint import CheckpointManager
 from orchestrator.config import OrchestratorConfig, load_config
 from orchestrator.contracts import CriticReport, ExecutionResult, Hypothesis
@@ -102,6 +103,9 @@ class OrchestratorWorkflow:
         self.checkpoints = CheckpointManager(self.config.checkpoint_dir)
 
         retrieve_fn = self._select_retriever(retrieve_fn)
+        self._integration_info: dict[str, str] = {}
+        run_code_fn = self._select_sandbox(run_code_fn)
+        critic_fn = self._select_critic(critic_fn)
         budget = context_budget or self._budget_from_config()
         self.literature_agent = LiteratureReviewerAgent(
             config=self.config,
@@ -124,6 +128,54 @@ class OrchestratorWorkflow:
         self.synthesize_fn: SynthesizerFn = synthesize_fn or default_mock_synthesize
         self.memory_store_fn = memory_store_fn
         self._graph = self._compile_graph()
+
+    @property
+    def integration_info(self) -> dict[str, str]:
+        """Which sandbox and critic are in use: "mock", "module3"/"module4", or "custom"."""
+        return dict(self._integration_info)
+
+    def _select_sandbox(self, run_code_fn: SandboxRunnerFn | None) -> SandboxRunnerFn | None:
+        """`run_code_fn`, when given, always wins; else config.sandbox ("mock" default).
+
+        "module3" checks MODULE3_DIR, MODULE3_PYTHON and Docker first and raises
+        bridges.IntegrationConfigError naming what is missing.
+        """
+        if run_code_fn is not None:
+            self._integration_info["sandbox"] = "custom"
+            return run_code_fn
+        if self.config.sandbox == "module3":
+            from orchestrator.bridges import Module3Sandbox, check_module3_ready
+
+            assert self.config.module3_dir is not None  # enforced by OrchestratorConfig
+            check_module3_ready(self.config.module3_dir, self.config.module3_python)
+            self._integration_info["sandbox"] = "module3"
+            return Module3Sandbox(
+                self.config.module3_dir,
+                python=self.config.module3_python,
+                process_timeout_s=self.config.module3_process_limit_s,
+                output_dir=self.config.output_dir,
+            )
+        self._integration_info["sandbox"] = "mock"
+        return None
+
+    def _select_critic(self, critic_fn: CriticFn | None) -> CriticFn | None:
+        """`critic_fn`, when given, always wins; else config.critic ("mock" default)."""
+        if critic_fn is not None:
+            self._integration_info["critic"] = "custom"
+            return critic_fn
+        if self.config.critic == "module4":
+            from orchestrator.bridges import check_module4_ready, make_module4_process_critic
+
+            assert self.config.module4_src_dir is not None  # enforced by OrchestratorConfig
+            check_module4_ready(self.config.module4_src_dir, self.config.module4_python)
+            self._integration_info["critic"] = "module4"
+            return make_module4_process_critic(
+                self.config.module4_src_dir,
+                python=self.config.module4_python,
+                timeout_s=self.config.module4_timeout_s,
+            )
+        self._integration_info["critic"] = "mock"
+        return None
 
     @property
     def retriever_info(self) -> dict[str, Any]:
@@ -327,10 +379,10 @@ class OrchestratorWorkflow:
 
     @staticmethod
     def _route_after_code(state: PipelineState) -> str:
-        exec_res = state.get("execution_result") or {}
-        # Only "success" is reviewed. "partial" is retried like a failure until
-        # Module 4 supports it (its STATUS_MAP has no "partial").
-        if exec_res.get("status") == "success":
+        # Only a success with numeric metrics is reviewed (code_executor.review_blocker).
+        # "partial" is retried like a failure until Module 4 supports it, and a success
+        # without metrics is retried instead of being reviewed as "inconclusive".
+        if is_reviewable(state.get("execution_result")):
             return "critic_review"
         retries = int(state.get("code_retries", 0))
         max_retries = int(state.get("max_code_retries", 3))

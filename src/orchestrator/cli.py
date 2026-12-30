@@ -3,12 +3,18 @@
     python -m orchestrator --topic "sleep and memory"                     # mock retriever
     python -m orchestrator --topic "sleep and memory" --retriever local   # ingested papers
     python -m orchestrator --resume <run_id>
+    python -m orchestrator --topic "..." --sandbox module3 --critic module4   # real modules
 
 `--retriever local` searches the papers saved by `python -m ingestion` (database:
 `--db`, else INGEST_DB_PATH, else data/processed/papers.sqlite3). It uses keyword-
 like FakeEmbedder retrieval, not semantic search. Settings and API keys come from
 environment variables or `.env`; no secret is accepted as a command-line option or
 ever printed. A JSON summary is printed; exit code 0 means the run completed.
+
+`--sandbox module3` runs jobs with the real Module 3 (needs MODULE3_DIR and Docker;
+CODE_TIMEOUT_S <= 120 and a large enough STEP_TIMEOUT_S). `--critic module4` reviews
+results with the real Module 4 in a separate process (needs MODULE4_SRC_DIR and a
+MODULE4_PYTHON with Module 4's packages). Both default to the offline mocks.
 """
 
 import argparse
@@ -18,7 +24,9 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from orchestrator.config import load_config
+from pydantic import ValidationError
+
+from orchestrator.config import OrchestratorConfig, describe_config_error, load_config
 from orchestrator.workflow import OrchestratorWorkflow
 
 
@@ -57,6 +65,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="Paper database for --retriever local (default: $INGEST_DB_PATH or "
         "data/processed/papers.sqlite3).",
     )
+    parser.add_argument(
+        "--sandbox",
+        choices=["mock", "module3"],
+        default=None,
+        help="Code execution: 'mock' (offline) or 'module3' (real Module 3 in Docker). "
+        "Default: $SANDBOX or mock.",
+    )
+    parser.add_argument(
+        "--critic",
+        choices=["mock", "module4"],
+        default=None,
+        help="Statistical critic: 'mock' (offline) or 'module4' (real Module 4). "
+        "Default: $CRITIC or mock.",
+    )
     return parser
 
 
@@ -68,6 +90,10 @@ def _resume_command(run_id: str, args: argparse.Namespace) -> str:
         parts.append(f'--db "{args.db}"')
     if args.mock:
         parts.append("--mock")
+    if args.sandbox:
+        parts.append(f"--sandbox {args.sandbox}")
+    if args.critic:
+        parts.append(f"--critic {args.critic}")
     return " ".join(parts)
 
 
@@ -86,8 +112,35 @@ def _print(data: dict[str, Any]) -> None:
     print(json.dumps(data, indent=2))
 
 
+def _apply_cli_choices(config: OrchestratorConfig, args: argparse.Namespace) -> OrchestratorConfig:
+    """Command-line choices on top of the environment settings, validated together.
+
+    Raises ValueError (naming what to change) when the combination is invalid, e.g.
+    --sandbox module3 without MODULE3_DIR. Invalid environment values are reported by
+    load_config() before this, unchanged.
+    """
+    updates: dict[str, Any] = {}
+    if args.mock:
+        updates["llm_provider"] = "mock"
+    if args.retriever:
+        updates["retriever"] = args.retriever
+    if args.db:
+        updates["ingest_db_path"] = args.db
+    if args.sandbox:
+        updates["sandbox"] = args.sandbox
+    if args.critic:
+        updates["critic"] = args.critic
+    if not updates:
+        return config
+    try:
+        return OrchestratorConfig.model_validate({**config.model_dump(), **updates})
+    except ValidationError as exc:
+        raise ValueError(describe_config_error(exc)) from None
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     from orchestrator.agents.hypothesis_generator import GroundingValidationError
+    from orchestrator.bridges import IntegrationConfigError
     from rag.factory import LocalRetrieverError  # lazy: rag imports orchestrator
 
     parser = build_parser()
@@ -96,15 +149,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.resume and not args.topic:
         parser.error("Either --topic or --resume <run_id> is required.")
 
-    config = load_config()
-    if args.mock:
-        config = config.model_copy(update={"llm_provider": "mock"})
-    if args.retriever:
-        config = config.model_copy(update={"retriever": args.retriever})
-    if args.db:
-        config = config.model_copy(update={"ingest_db_path": args.db})
-
+    config = load_config()  # invalid environment values raise here, as before
     run_id = args.resume or args.run_id or uuid.uuid4().hex[:8]
+    try:
+        config = _apply_cli_choices(config, args)
+    except ValueError as exc:
+        _print({"run_id": run_id, "status": "error", "stage": "configuration", "error": str(exc)})
+        return 1
+
     try:
         workflow = OrchestratorWorkflow(config=config)
         state = (
@@ -116,6 +168,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 peer_reviewed_only=args.peer_reviewed_only,
             )
         )
+    except IntegrationConfigError as exc:
+        _print({"run_id": run_id, "status": "error", "stage": "configuration", "error": str(exc)})
+        return 1
     except LocalRetrieverError as exc:
         _print(
             {
@@ -159,6 +214,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "abstract_text": (state.get("final_abstract") or {}).get("abstract_text"),
         "log_file": str(config.log_dir / f"run_{state.get('run_id')}.jsonl"),
         "retriever": workflow.retriever_info,
+        "integration": workflow.integration_info,
         "grounding": {
             "literature": _grounding_status(state.get("literature_grounding")),
             "hypothesis": _grounding_status(state.get("hypothesis_grounding")),

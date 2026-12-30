@@ -51,6 +51,18 @@ class CodeJob(BaseModel):
     # supporting chunk's paper_id; left out of the Module 3 input when None.
     # Still to be confirmed by the Module 3 owner.
     paper_id: str | None = Field(default=None, min_length=1)
+    # Module 3 collects per-run metrics only for job_type "ml_experiment" (or code that
+    # defines run_experiment(seed)); `seeds` lists the runs. Both are left out of the
+    # Module 3 input when None (Module 3 then uses its own defaults).
+    job_type: str | None = Field(default=None, min_length=1)
+    seeds: list[StrictInt] | None = Field(default=None, min_length=1)
+
+    @field_validator("seeds")
+    @classmethod
+    def validate_unique_seeds(cls, value: list[int] | None) -> list[int] | None:
+        if value is not None and len(set(value)) != len(value):
+            raise ValueError("seeds must be unique")
+        return value
 
 
 class ResourceUsage(BaseModel):
@@ -87,7 +99,9 @@ class ExecutionResult(BaseModel):
     status: Literal["success", "partial", "error", "timeout"]
     stdout: str = ""
     stderr: str = ""
-    exit_code: int
+    # None is a real Module 3 value (e.g. sandbox timeout, or no experiment run finished);
+    # it is kept as given, never replaced by a made-up code.
+    exit_code: int | None
     duration_s: float = Field(..., ge=0.0)
     attempts: int = Field(default=1, ge=1)
     metrics: dict[str, Any] = Field(default_factory=dict)

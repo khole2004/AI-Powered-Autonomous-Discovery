@@ -10,9 +10,25 @@ from pathlib import Path
 from typing import Literal
 
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    Field,
+    StrictInt,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 DEFAULT_INGEST_DB_PATH = Path("data/processed/papers.sqlite3")  # same as `python -m ingestion`
+
+# Module 3's own limit (module 3/src/sandbox/policies.py MAX_TIMEOUT, integration branch
+# 68b54a9): it refuses a job with timeout_s above this. Checked here, never lowered.
+MODULE3_MAX_TIMEOUT_S = 120
+# Module 3's self-debug loop runs up to this many attempts (run_job.py max_attempts=5),
+# each up to timeout_s; used for the default process time limit.
+MODULE3_MAX_ATTEMPTS = 5
+MODULE3_STARTUP_ALLOWANCE_S = 60
+DEFAULT_MODULE3_SEEDS = [42, 43, 44]  # initial seed set; configurable via MODULE3_SEEDS
 
 
 class OrchestratorConfig(BaseModel):
@@ -46,6 +62,75 @@ class OrchestratorConfig(BaseModel):
     context_max_chunks: int = Field(default=8, ge=1)
     context_max_chunks_per_paper: int | None = Field(default=3, ge=1)  # None = no limit
 
+    # Real Module 3 / Module 4 integration. Both default to the offline mocks.
+    sandbox: Literal["mock", "module3"] = "mock"
+    critic: Literal["mock", "module4"] = "mock"
+    module3_dir: Path | None = None  # folder holding Module 3's run_job.py and src/
+    module3_python: str = "python"  # interpreter that runs Module 3 (standard library only)
+    module3_seeds: list[StrictInt] = Field(default_factory=lambda: list(DEFAULT_MODULE3_SEEDS))
+    module3_process_timeout_s: int | None = Field(default=None, ge=1)  # None = derived
+    module4_src_dir: Path | None = None  # Module 4's src/ folder (contains critic/)
+    module4_python: str = "python"  # interpreter with Module 4's packages (scipy, statsmodels)
+    module4_timeout_s: int = Field(default=300, ge=1)
+
+    @field_validator("module3_seeds")
+    @classmethod
+    def validate_module3_seeds(cls, value: list[int]) -> list[int]:
+        if not value:
+            raise ValueError("at least one seed is required")
+        if len(set(value)) != len(value):
+            raise ValueError("seeds must be unique")
+        return value
+
+    @property
+    def module3_process_limit_s(self) -> int:
+        """Time limit for one Module 3 process: the setting, or the derived worst case."""
+        if self.module3_process_timeout_s is not None:
+            return self.module3_process_timeout_s
+        return MODULE3_MAX_ATTEMPTS * self.code_timeout_s + MODULE3_STARTUP_ALLOWANCE_S
+
+    @model_validator(mode="after")
+    def check_integration_settings(self) -> "OrchestratorConfig":
+        """Fail fast on settings real Module 3 / Module 4 runs cannot honour.
+
+        Nothing is lowered or adjusted silently: the message names what to change.
+        """
+        problems: list[str] = []
+        if self.sandbox == "module3":
+            if self.module3_dir is None:
+                problems.append("MODULE3_DIR must be set when SANDBOX=module3")
+            if self.code_timeout_s > MODULE3_MAX_TIMEOUT_S:
+                problems.append(
+                    f"CODE_TIMEOUT_S={self.code_timeout_s} is above Module 3's limit of "
+                    f"{MODULE3_MAX_TIMEOUT_S} s; set CODE_TIMEOUT_S to {MODULE3_MAX_TIMEOUT_S} "
+                    "or less"
+                )
+            limit = self.module3_process_limit_s
+            if limit <= self.code_timeout_s:
+                problems.append(
+                    f"MODULE3_PROCESS_TIMEOUT_S={limit} must be greater than "
+                    f"CODE_TIMEOUT_S={self.code_timeout_s}"
+                )
+            if self.step_timeout_s <= limit:
+                problems.append(
+                    f"STEP_TIMEOUT_S={self.step_timeout_s} must be greater than the Module 3 "
+                    f"process time limit ({limit} s), so the bridge can stop the process and "
+                    f"report it; set STEP_TIMEOUT_S to at least {limit + 1}"
+                )
+        if self.critic == "module4":
+            if self.module4_src_dir is None:
+                problems.append("MODULE4_SRC_DIR must be set when CRITIC=module4")
+            if self.step_timeout_s <= self.module4_timeout_s:
+                problems.append(
+                    f"STEP_TIMEOUT_S={self.step_timeout_s} must be greater than "
+                    f"MODULE4_TIMEOUT_S={self.module4_timeout_s}, so the bridge can stop the "
+                    "Module 4 process and report review_failed; set STEP_TIMEOUT_S to at least "
+                    f"{self.module4_timeout_s + 1} or lower MODULE4_TIMEOUT_S"
+                )
+        if problems:
+            raise ValueError("; ".join(problems))
+        return self
+
 
 # Environment variable for each field, used in error messages.
 ENV_NAMES: dict[str, str] = {
@@ -68,6 +153,15 @@ ENV_NAMES: dict[str, str] = {
     "context_max_words": "CONTEXT_MAX_WORDS",
     "context_max_chunks": "CONTEXT_MAX_CHUNKS",
     "context_max_chunks_per_paper": "CONTEXT_MAX_CHUNKS_PER_PAPER",
+    "sandbox": "SANDBOX",
+    "critic": "CRITIC",
+    "module3_dir": "MODULE3_DIR",
+    "module3_python": "MODULE3_PYTHON",
+    "module3_seeds": "MODULE3_SEEDS",
+    "module3_process_timeout_s": "MODULE3_PROCESS_TIMEOUT_S",
+    "module4_src_dir": "MODULE4_SRC_DIR",
+    "module4_python": "MODULE4_PYTHON",
+    "module4_timeout_s": "MODULE4_TIMEOUT_S",
 }
 
 
@@ -86,6 +180,23 @@ def _env_optional_int(name: str, default: int | None) -> int | None:
     if raw.lower() == "none":
         return None
     return _env_int(name, default) if raw else default
+
+
+def _env_path(name: str) -> Path | None:
+    raw = os.getenv(name, "").strip()
+    return Path(raw) if raw else None
+
+
+def _env_seeds(name: str, default: list[int]) -> list[int]:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return list(default)
+    try:
+        return [int(part) for part in raw.split(",") if part.strip()]
+    except ValueError:
+        raise ValueError(
+            f"{name} must be comma-separated whole numbers, got {raw!r}"
+        ) from None
 
 
 def load_config(env_path: str | Path | None = None) -> OrchestratorConfig:
@@ -119,12 +230,29 @@ def load_config(env_path: str | Path | None = None) -> OrchestratorConfig:
         "context_max_words": _env_int("CONTEXT_MAX_WORDS", 1500),
         "context_max_chunks": _env_int("CONTEXT_MAX_CHUNKS", 8),
         "context_max_chunks_per_paper": _env_optional_int("CONTEXT_MAX_CHUNKS_PER_PAPER", 3),
+        "sandbox": (os.getenv("SANDBOX", "").strip() or "mock").lower(),
+        "critic": (os.getenv("CRITIC", "").strip() or "mock").lower(),
+        "module3_dir": _env_path("MODULE3_DIR"),
+        "module3_python": os.getenv("MODULE3_PYTHON", "").strip() or "python",
+        "module3_seeds": _env_seeds("MODULE3_SEEDS", DEFAULT_MODULE3_SEEDS),
+        "module3_process_timeout_s": _env_optional_int("MODULE3_PROCESS_TIMEOUT_S", None),
+        "module4_src_dir": _env_path("MODULE4_SRC_DIR"),
+        "module4_python": os.getenv("MODULE4_PYTHON", "").strip() or "python",
+        "module4_timeout_s": _env_int("MODULE4_TIMEOUT_S", 300),
     }
     try:
         return OrchestratorConfig(**values)  # type: ignore[arg-type]
     except ValidationError as exc:
-        problems = []
-        for error in exc.errors():
-            field = str(error["loc"][0]) if error["loc"] else "?"
+        raise ValueError(describe_config_error(exc)) from None
+
+
+def describe_config_error(exc: ValidationError) -> str:
+    """One message naming the environment variable of each problem (no secret values)."""
+    problems = []
+    for error in exc.errors():
+        if error["loc"]:
+            field = str(error["loc"][0])
             problems.append(f"{ENV_NAMES.get(field, field)}: {error['msg']}")
-        raise ValueError("Invalid configuration: " + "; ".join(problems)) from None
+        else:  # whole-config checks already name their variables
+            problems.append(str(error["msg"]).removeprefix("Value error, "))
+    return "Invalid configuration: " + "; ".join(problems)

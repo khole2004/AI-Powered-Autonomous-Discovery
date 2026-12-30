@@ -74,6 +74,7 @@ All cross-module data flows MUST conform to the Pydantic models defined in `src/
 - Module 3 (`run_job.py`, commit `9861532`) reads `job_id`, `paper_id`, `hypothesis_id`, `timeout_s`, `code` (and `job_type`, `seeds`), ignores other keys, and echoes `paper_id` / `hypothesis_id` back. `paper_id` is only used in its logs, never in file paths.
 - After the run, ids echoed back by Module 3 are compared with the job's (`job_id`, `hypothesis_id`, and `paper_id` when one was sent). A mismatch is appended to `errors`; it does not stop the run.
 - **Open item:** sending `paper_id` still needs confirmation from the Module 3 owner.
+- `job_type` and `seeds` (optional, default `null`, left out of the Module 3 input when `null`): Module 3 collects per-run metrics only for `job_type: "ml_experiment"` (or code defining `run_experiment(seed)`), running the code once per seed. With `SANDBOX=module3` the Code Executor sets `job_type: "ml_experiment"` and `seeds` from `MODULE3_SEEDS` (initial set `[42, 43, 44]`, configurable); a `need_more_runs` retry adds as many new consecutive seeds. `seeds` must be unique whole numbers. In mock mode both stay `null`.
 
 ---
 
@@ -97,6 +98,7 @@ All cross-module data flows MUST conform to the Pydantic models defined in `src/
 ```
 
 - `status`: `"success" | "partial" | "error" | "timeout"`
+- `exit_code`: an int, or `null` exactly when Module 3 reports `null` (for example a sandbox timeout, or an experiment job where no run finished). Still required.
 - `attempts`: number of self-debug attempts used inside Module 3.
 - `metrics`: a dictionary. Named numeric lists (values across seeds/runs) sit beside Module 3's own structures (`summary`, `runs`, `comparison_metadata`, `total_runs`, `successful_runs`, `sample_sizes`, `hypothesis_id`, `resource_usage`), so values are `Any`, not only `list[float]`. Read one metric with `adapters.metric_values(result, "accuracy")`: it returns the list only if every item is a finite number (not a bool), else `[]`.
 - Optional fields from Module 3's real output: `paper_id`, `hypothesis_id`, `total_reward`, `resource_usage` (`peak_memory_bytes` int >= 0, `peak_cpu_percent` number >= 0 and not capped at 100, `resource_monitoring_available` bool; unknown keys kept) and `history` (one record per run).
@@ -208,7 +210,7 @@ A grounding report has `status`, `issues` (each with `severity`, `code`, `messag
 
 1. **Code Executor** builds a `CodeJob` (with `paper_id` from the first supporting chunk when known) and calls `run_code_fn(job)`. A real Module 3 bridge sends `code_job_to_module3_input(job)`.
 2. The returned result is validated as `ExecutionResult`, kept with every field (`resource_usage`, `history`, unknown fields), and stored as `execution_result_to_module3_dict(result)`. Echoed ids are cross-checked (mismatches go to `errors`).
-3. **Only `status == "success"` goes to the critic.** `error`, `timeout` and `partial` use the bounded code retry (`max_code_retries`), then a new hypothesis, then stop at `max_iterations`.
+3. **Only `status == "success"` with at least one numeric metric list goes to the critic** (`code_executor.review_blocker`). `error`, `timeout`, `partial`, and a `success` **without numeric metric values** use the bounded code retry (`max_code_retries`), then a new hypothesis, then stop at `max_iterations`, with the reason in `errors`. (Module 4 reviews a result without metrics as `inconclusive`, "nothing could be assessed"; it must not reach synthesis.) Module 3's bookkeeping keys (`code_executor.MODULE3_BOOKKEEPING_KEYS`: `sample_sizes`, `total_runs`, `successful_runs`, `runs`, `summary`, `comparison_metadata`, `resource_usage`, ..., the same keys Module 4 treats as container keys) never count as metrics.
 4. **Critic:** `critic_fn(result, hypothesis)`. With Module 4 this is `make_module4_critic_fn(...)`, which sends the original Module 3 structure and maps the answer (§5).
 5. **Routing after the critic** (`workflow.next_step_after_critic`, the one rule used by both the node and the graph), in this order:
    1. `review_failed` -> **stop**: status `critic_review_failed`, the Module 4 message appended to `errors`, `current_step` left at `critic_review`. Nothing is retried automatically. After fixing the cause, `resume` runs **only the critic review** again (no new experiment). The CLI prints the error and a `resume` command, and exits with code 1.
@@ -219,9 +221,20 @@ A grounding report has `status`, `issues` (each with `severity`, `code`, `messag
    6. Otherwise -> new hypothesis.
 6. **Synthesis** output (`final_abstract`) has `routing_verdict`, `module4_verdict`, `reporting_verdict` (used in `abstract_text`), `verdict` (**deprecated** alias of `routing_verdict`, kept for existing readers), `paper_id` (from the result), and `evidence_paper_ids` (paper ids of the hypothesis's supporting chunks, looked up in `retrieved_chunks`, first-seen order; added by the workflow).
 
+**Real Module 3 and Module 4 (opt-in; defaults stay `mock`)**
+
+- `SANDBOX=module3` / `--sandbox module3` uses `bridges.Module3Sandbox`: each job runs Module 3's `run_job.py` in a **temporary copy** of `MODULE3_DIR` (`run_job.py` + `src/`), with the job written as `inputs/code_job.json` (`code_job_to_module3_input`). Module 3's own tracked inputs, outputs and logs are never written. The copy's `inputs/`, `outputs/` and `logs/` (whichever exist) are kept in a new folder `OUTPUT_DIR/module3/<safe job_id>-<random>/` with `orchestrator_bridge.json` (original `job_id`, `reason`: `completed`/`timeout`/`start_failed`); the folder name keeps only `[A-Za-z0-9_-]` and is checked to stay inside `OUTPUT_DIR/module3/`. If that folder cannot be created or the metadata cannot be written, a warning is logged and recorded in `Module3Sandbox.keep_failures`; the job's result is returned unchanged. The temporary folder is removed on success, failure, timeout and start failure. Module 3's `execution_result.json` is returned unchanged.
+- Seeds (`MODULE3_SEEDS`, default `42,43,44`): each time the critic returns `need_more_runs` for a job, the next job of that hypothesis gets that job's seeds plus as many new seeds as configured (none repeated); a retry after a failed run reuses the same seeds; a new hypothesis starts from `MODULE3_SEEDS` again. Bounded by `max_code_retries` / `max_iterations`.
+- If the Module 3 process times out, cannot start, writes no result, writes invalid JSON or a result that does not match `ExecutionResult`, the bridge returns `status` `timeout`/`error` with the reason in `stderr` and an extra `bridge_error: {"source": "orchestrator.bridges", "kind": ...}` field (never sent to Module 4).
+- Checked before the run (configuration error, CLI exit code 1, nothing run): `MODULE3_DIR` (with `run_job.py` and `src/`), `MODULE3_PYTHON`, and Docker on `PATH`. Settings: `CODE_TIMEOUT_S` must be at most 120 (Module 3's own limit); the Module 3 process limit is `MODULE3_PROCESS_TIMEOUT_S` or `5 x CODE_TIMEOUT_S + 60` and must exceed `CODE_TIMEOUT_S`; `STEP_TIMEOUT_S` must exceed that limit. Nothing is lowered silently.
+- `CRITIC=module4` / `--critic module4` uses `bridges.make_module4_process_critic`: `MODULE4_PYTHON -I module4_review_entry.py MODULE4_SRC_DIR` runs Module 4's `CriticAgent().review(data)` in a separate process (JSON in, JSON out; `MODULE4_TIMEOUT_S`). A non-zero exit, timeout, non-JSON or non-object output becomes `review_failed` (stop; resume retries only the review). `STEP_TIMEOUT_S` must be greater than `MODULE4_TIMEOUT_S` (configuration error otherwise; neither is changed), so the bridge, not the step timeout, stops a slow review.
+- Tested with fake processes (no Docker). The Module 4 bridge was also run against the real Module 4 `CriticAgent` (`fa44ebc`); the Module 3 bridge against the real `run_job.py` (`68b54a9`) without Docker, which returned Module 3's own "Docker command not found." error. **A real Docker run of Module 3 has not been done.**
+
 **Known limitations and open items**
 
 - `partial` is not reviewed until Module 4 supports it (§4).
+- A real Module 3 run with Docker (image `secure-sandbox`) has not been tested from the orchestrator.
+- If the orchestrator stops a Module 3 process on timeout, a Docker container Module 3 had started is left to Module 3's own timeout and `--rm` clean-up.
 - Sending `paper_id` to Module 3 needs confirmation from the Module 3 owner (§3).
 - **Module 5 (owned by Module 5):** the `pending` verdict issue is fixed on branch `integration/module3-module5` at commit `68b54a9`: on the rev2 j-005 handoff, Module 5's `generate_synthesis` / `evaluate_research` keep Module 4's `inconclusive`. It remains on branch `feature/synthesis-dashboard` at commit `612f6d7`, which still reports `pending`. This is not changed here.
 - Verified against real data: Module 3 j-005 (`tests/fixtures/module3/`) reviewed by Module 4 commit `fa44ebc` (`tests/fixtures/module4/module4_module3_j005_rev2.json`), in `tests/test_workflow.py::test_real_j005_inconclusive_goes_to_synthesis_without_rerun`.
