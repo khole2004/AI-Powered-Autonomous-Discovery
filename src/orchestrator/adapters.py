@@ -1,7 +1,9 @@
 """Pluggable module adapters, mock providers, and Module 4 contract translation."""
 
+import json
 import math
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from orchestrator.contracts import (
@@ -26,6 +28,55 @@ _MODULE4_VERDICT_MAP: dict[str, str] = {
     "incomplete": "need_more_runs",
     "inconclusive": "need_more_runs",
 }
+# Module 4 outcomes meaning the review itself could not be done. They say nothing
+# about the hypothesis, so they are never mapped to "reject".
+_MODULE4_REVIEW_FAILED_OUTCOMES = frozenset({"invalid_input", "internal_error"})
+
+
+def metric_values(result: ExecutionResult, name: str) -> list[float]:
+    """The per-run values of one metric, e.g. metric_values(result, "accuracy").
+
+    `ExecutionResult.metrics` also holds Module 3's own structures (`summary`, `runs`,
+    `total_runs`, ...). Only a list made entirely of finite numbers (not bools) is
+    returned; anything else gives []. Nothing is computed or filled in.
+    """
+    values = result.metrics.get(name)
+    if not isinstance(values, list):
+        return []
+    numbers = [_finite_float(v) for v in values]
+    if any(n is None for n in numbers):
+        return []
+    return [float(n) for n in numbers if n is not None]
+
+
+def execution_result_from_module3(data: dict[str, Any] | str | Path) -> ExecutionResult:
+    """Read Module 3's execution_result (a dict, or a path to its JSON file) unchanged.
+
+    Every field is kept, including ones this contract does not name, so
+    `execution_result_to_module3_dict` gives back the same structure.
+    """
+    if isinstance(data, str | Path):
+        data = json.loads(Path(data).read_text(encoding="utf-8"))
+    return ExecutionResult.model_validate(data)
+
+
+def execution_result_to_module3_dict(result: ExecutionResult) -> dict[str, Any]:
+    """The result in Module 3's own structure, ready to pass to Module 4.
+
+    Only fields that were actually given are included, so defaults such as an
+    empty `history` are not added (Module 4 rejects run lists that disagree).
+    """
+    return result.model_dump(mode="json", exclude_unset=True)
+
+
+def code_job_to_module3_input(job: CodeJob) -> dict[str, Any]:
+    """The job as Module 3's run_job.py input; `paper_id` is left out when unknown.
+
+    Module 3 reads job_id, paper_id (default: job_id), hypothesis_id, timeout_s and
+    code and ignores other keys. Passing paper_id still needs confirmation from the
+    Module 3 owner.
+    """
+    return job.model_dump(mode="json", exclude_none=True)
 
 
 def default_mock_retrieve(
@@ -117,8 +168,8 @@ def default_mock_critic(result: ExecutionResult, hypothesis: Hypothesis) -> Crit
             explanation=f"Execution ended with status={result.status}; rerun required.",
         )
 
-    group_a = result.metrics.get("group_a", [])
-    group_b = result.metrics.get("group_b", [])
+    group_a = metric_values(result, "group_a")
+    group_b = metric_values(result, "group_b")
     if len(group_a) < 5 or len(group_b) < 5:
         return CriticReport(
             job_id=result.job_id,
@@ -275,9 +326,11 @@ def map_module4_report_to_critic_report(
     outcome = agent_output.get("outcome")
     raw_verdict = agent_output.get("verdict")
     report = agent_output.get("critic_report") or {}
+    module4_outcome = None if outcome is None else str(outcome)
+    module4_verdict = None if raw_verdict is None else str(raw_verdict)
 
-    if outcome in ("experiment_failed", "invalid_input", "internal_error"):
-        verdict = "need_more_runs" if outcome == "experiment_failed" else "reject"
+    if outcome == "experiment_failed" or outcome in _MODULE4_REVIEW_FAILED_OUTCOMES:
+        verdict = "need_more_runs" if outcome == "experiment_failed" else "review_failed"
         return CriticReport(
             job_id=job_id,
             test="module4_critic",
@@ -286,6 +339,8 @@ def map_module4_report_to_critic_report(
             effect_size=None,
             verdict=verdict,  # type: ignore[arg-type]
             explanation=str(agent_output.get("message") or f"Module 4 outcome: {outcome}"),
+            module4_verdict=module4_verdict,
+            module4_outcome=module4_outcome,
         )
 
     mapped_verdict = _MODULE4_VERDICT_MAP.get(str(raw_verdict), "need_more_runs")
@@ -304,12 +359,18 @@ def map_module4_report_to_critic_report(
             or f"Mapped from Module 4 verdict '{raw_verdict}'."
         )
     ]
+    if str(raw_verdict) not in _MODULE4_VERDICT_MAP:
+        explanation_parts.append(
+            f"Unrecognised Module 4 verdict '{raw_verdict}'; routed as need_more_runs."
+        )
     if primary is None:
         return CriticReport(
             job_id=job_id,
             test="module4_critic",
             verdict=mapped_verdict,  # type: ignore[arg-type]
             explanation=" ".join(explanation_parts),
+            module4_verdict=module4_verdict,
+            module4_outcome=module4_outcome,
         )
 
     p_value = primary.p_value
@@ -338,7 +399,49 @@ def map_module4_report_to_critic_report(
         explanation=" ".join(explanation_parts),
         primary_target=primary.target,
         results=results,
+        module4_verdict=module4_verdict,
+        module4_outcome=module4_outcome,
     )
+
+
+Module4ReviewFn = Callable[[dict[str, Any]], dict[str, Any]]
+
+
+def make_module4_critic_fn(review: Module4ReviewFn) -> CriticFn:
+    """Build a CriticFn that sends the result to Module 4 and maps its answer.
+
+    `review` takes Module 3's execution_result dict and returns Module 4's agent
+    result dict, e.g. `lambda data: CriticAgent().review(data, metrics=metrics_json)`
+    (Module 4 is passed in, not imported, so this package does not depend on it).
+    The original Module 3 structure is sent unchanged. If `review` raises or returns
+    something that is not a dict, the report is `review_failed` with the error kept;
+    nothing is retried automatically.
+    """
+
+    def critic(result: ExecutionResult, hypothesis: Hypothesis) -> CriticReport:
+        try:
+            agent_output = review(execution_result_to_module3_dict(result))
+        except Exception as exc:  # noqa: BLE001 - reported, not hidden
+            return CriticReport(
+                job_id=result.job_id,
+                test="module4_critic",
+                verdict="review_failed",
+                explanation=f"Module 4 review raised {type(exc).__name__}: {exc}",
+                module4_outcome="internal_error",
+            )
+        if not isinstance(agent_output, dict):
+            return CriticReport(
+                job_id=result.job_id,
+                test="module4_critic",
+                verdict="review_failed",
+                explanation=(
+                    f"Module 4 review returned {type(agent_output).__name__}, not a dict."
+                ),
+                module4_outcome="internal_error",
+            )
+        return map_module4_report_to_critic_report(agent_output, job_id=result.job_id)
+
+    return critic
 
 
 def default_mock_synthesize(
@@ -347,7 +450,14 @@ def default_mock_synthesize(
     critic: CriticReport,
     citations: list[str],
 ) -> dict[str, Any]:
-    """Fallback synthesizer producing structured abstract data for Module 5."""
+    """Fallback synthesizer producing structured abstract data for Module 5.
+
+    `routing_verdict` is what the workflow acted on, `module4_verdict` is Module 4's
+    own word (None without Module 4) and `reporting_verdict` is the one to show:
+    Module 4's word when present. `verdict` is a deprecated alias of
+    `routing_verdict`, kept for existing readers. The workflow adds
+    `evidence_paper_ids` (paper ids of the cited chunks).
+    """
     ci_str = (
         f"[{critic.ci_95[0]:.4f}, {critic.ci_95[1]:.4f}]"
         if critic.ci_95 is not None
@@ -357,12 +467,17 @@ def default_mock_synthesize(
         f"Hypothesis ({hypothesis.hypothesis_id}): {hypothesis.statement} "
         f"Tested via {hypothesis.experiment_plan} ({result.job_id}). "
         f"Statistical evaluation ({critic.test}) yielded p={critic.p_value}, "
-        f"95% CI={ci_str}, effect size={critic.effect_size}, verdict={critic.verdict}."
+        f"95% CI={ci_str}, effect size={critic.effect_size}, "
+        f"verdict={critic.reporting_verdict}."
     )
     return {
         "hypothesis_id": hypothesis.hypothesis_id,
         "job_id": result.job_id,
-        "verdict": critic.verdict,
+        "paper_id": result.paper_id,
+        "verdict": critic.verdict,  # deprecated alias of routing_verdict
+        "routing_verdict": critic.verdict,
+        "module4_verdict": critic.module4_verdict,
+        "reporting_verdict": critic.reporting_verdict,
         "abstract_text": abstract_text,
         "citations": citations,
         "artifacts": result.artifacts,

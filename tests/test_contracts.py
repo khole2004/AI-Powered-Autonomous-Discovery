@@ -1,5 +1,8 @@
 """Unit tests for Section 4 shared Pydantic contracts and .env config."""
 
+import json
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -11,6 +14,7 @@ from orchestrator.contracts import (
     ExecutionResult,
     Hypothesis,
     LogEvent,
+    ResourceUsage,
     RetrievedChunk,
 )
 
@@ -157,3 +161,109 @@ def test_log_event_and_env_config(tmp_path: pytest.TempPathFactory) -> None:
     cfg = load_config(env_file)
     assert cfg.llm_provider == "mock"
     assert cfg.max_iterations == 7
+
+
+# --- Module 3 real output (j-005, 2026-12-15) and the three-verdict CriticReport ---
+
+_J005 = Path(__file__).resolve().parent / "fixtures" / "module3" / "j005_rev2_execution_result.json"
+
+
+def _j005() -> dict:
+    return json.loads(_J005.read_text(encoding="utf-8"))
+
+
+def test_real_module3_j005_validates_and_round_trips_exactly() -> None:
+    raw = _j005()
+    result = ExecutionResult.model_validate(raw)
+    assert result.status == "success"
+    assert result.duration_s == 22.033
+    assert result.paper_id == "j-005" and result.hypothesis_id == "h-005"
+    assert result.total_reward == 0.0
+    assert result.resource_usage is not None
+    assert result.resource_usage.peak_memory_bytes == 123312537
+    assert result.resource_usage.peak_cpu_percent == 68.97
+    assert result.resource_usage.resource_monitoring_available is True
+    assert len(result.history) == 3
+    assert result.metrics["total_runs"] == 3
+    assert len(result.metrics["runs"]) == 3
+    assert result.model_dump(mode="json", exclude_unset=True) == raw
+
+
+def test_unknown_module3_fields_are_kept_not_dropped() -> None:
+    raw = _j005()
+    raw["future_field"] = {"x": 1}
+    raw["resource_usage"]["gpu_memory_bytes"] = 5
+    dumped = ExecutionResult.model_validate(raw).model_dump(mode="json", exclude_unset=True)
+    assert dumped["future_field"] == {"x": 1}
+    assert dumped["resource_usage"]["gpu_memory_bytes"] == 5
+    assert dumped == raw
+
+
+def test_partial_status_is_accepted_and_unknown_status_rejected() -> None:
+    assert ExecutionResult(job_id="j", status="partial", exit_code=0, duration_s=1).status == (
+        "partial"
+    )
+    with pytest.raises(ValidationError):
+        ExecutionResult(job_id="j", status="unknown", exit_code=0, duration_s=1)
+
+
+def test_defaults_are_not_marked_as_given() -> None:
+    result = ExecutionResult(job_id="j", status="success", exit_code=0, duration_s=1)
+    dumped = result.model_dump(exclude_unset=True)
+    assert "history" not in dumped and "paper_id" not in dumped
+    assert "resource_usage" not in dumped
+    assert result.history == [] and result.resource_usage is None
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [
+        {"peak_memory_bytes": True},
+        {"peak_memory_bytes": -1},
+        {"peak_memory_bytes": 1.5},
+        {"peak_memory_bytes": "100"},
+        {"peak_cpu_percent": -0.1},
+        {"peak_cpu_percent": False},
+        {"peak_cpu_percent": "50"},
+        {"resource_monitoring_available": "yes"},
+        {"resource_monitoring_available": 1},
+    ],
+)
+def test_resource_usage_rejects_wrong_types_and_negatives(usage: dict) -> None:
+    with pytest.raises(ValidationError):
+        ResourceUsage.model_validate(usage)
+
+
+def test_resource_usage_cpu_is_not_capped_at_100() -> None:
+    usage = ResourceUsage.model_validate({"peak_cpu_percent": 250.0, "peak_memory_bytes": 0})
+    assert usage.peak_cpu_percent == 250.0
+
+
+def test_code_job_paper_id_is_optional_and_not_empty() -> None:
+    job = CodeJob(job_id="j-1", hypothesis_id="h-1", code="print(1)")
+    assert job.paper_id is None
+    with_paper = CodeJob(job_id="j", hypothesis_id="h", code="x", paper_id="arxiv:1")
+    assert with_paper.paper_id == "arxiv:1"
+    with pytest.raises(ValidationError):
+        CodeJob(job_id="j", hypothesis_id="h", code="x", paper_id="")
+
+
+def test_critic_report_keeps_routing_and_module4_verdicts_apart() -> None:
+    report = CriticReport(
+        job_id="j-005",
+        test="metric_check:accuracy",
+        verdict="need_more_runs",
+        explanation="x",
+        module4_verdict="inconclusive",
+        module4_outcome="reviewed",
+    )
+    assert report.verdict == "need_more_runs"
+    assert report.reporting_verdict == "inconclusive"
+
+    plain = CriticReport(job_id="j", test="t", verdict="accept", explanation="x")
+    assert plain.module4_verdict is None and plain.reporting_verdict == "accept"
+
+    failed = CriticReport(job_id="j", test="t", verdict="review_failed", explanation="x")
+    assert failed.verdict == "review_failed"
+    with pytest.raises(ValidationError):
+        CriticReport(job_id="j", test="t", verdict="inconclusive", explanation="x")

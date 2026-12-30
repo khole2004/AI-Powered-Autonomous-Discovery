@@ -1,9 +1,17 @@
 """Pydantic v2 data contracts shared across all five modules."""
 
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    field_validator,
+)
 
 
 class RetrievedChunk(BaseModel):
@@ -38,20 +46,57 @@ class CodeJob(BaseModel):
     code: str = Field(..., min_length=1)
     timeout_s: int = Field(default=120, ge=1, le=3600)
     requirements: list[str] = Field(default_factory=list)
+    # Traceability only. Module 3's run_job.py reads `paper_id` (default: job_id) and
+    # echoes it back; it is used in logs, never in file paths. Set from the first
+    # supporting chunk's paper_id; left out of the Module 3 input when None.
+    # Still to be confirmed by the Module 3 owner.
+    paper_id: str | None = Field(default=None, min_length=1)
+
+
+class ResourceUsage(BaseModel):
+    """Sandbox resource figures reported by Module 3, copied as given (never computed here).
+
+    `peak_cpu_percent` is not capped at 100: on more than one core it can exceed it.
+    Unknown keys are kept.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    peak_memory_bytes: Annotated[StrictInt, Field(ge=0)] | None = None
+    peak_cpu_percent: Annotated[StrictFloat | StrictInt, Field(ge=0)] | None = None
+    resource_monitoring_available: StrictBool | None = None
 
 
 class ExecutionResult(BaseModel):
-    """Experiment output returned by Module 3's sandbox to Modules 1 and 4."""
+    """Experiment output returned by Module 3's sandbox to Modules 1 and 4.
+
+    Matches Module 3's real `execution_result.json` (j-005, 2026-12-15): `metrics`
+    holds per-metric value lists plus Module 3's own structures (`summary`, `runs`,
+    `total_runs`, ...), so its values are not restricted to lists of floats. Read a
+    metric's values with `adapters.metric_values`. Fields not listed here are kept
+    (`extra="allow"`) so the result can be passed on to Module 4 unchanged; convert
+    back with `adapters.execution_result_to_module3_dict`.
+
+    `partial` is accepted but not reviewable yet: Module 4's STATUS_MAP has no
+    `partial`, so the workflow treats it like a failed run (bounded retry).
+    """
+
+    model_config = ConfigDict(extra="allow")
 
     job_id: str = Field(..., min_length=1)
-    status: Literal["success", "error", "timeout"]
+    status: Literal["success", "partial", "error", "timeout"]
     stdout: str = ""
     stderr: str = ""
     exit_code: int
     duration_s: float = Field(..., ge=0.0)
     attempts: int = Field(default=1, ge=1)
-    metrics: dict[str, list[float]] = Field(default_factory=dict)
+    metrics: dict[str, Any] = Field(default_factory=dict)
     artifacts: list[str] = Field(default_factory=list)
+    paper_id: str | None = None
+    hypothesis_id: str | None = None
+    total_reward: float | None = None
+    resource_usage: ResourceUsage | None = None
+    history: list[dict[str, Any]] = Field(default_factory=list)
 
 
 PValueOperator = Literal["=", "<", "<=", ">", ">="]
@@ -87,8 +132,18 @@ class CriticReport(BaseModel):
 
     Produced by `adapters.default_mock_critic`, or by
     `adapters.map_module4_report_to_critic_report` from Module 4's CriticAgent output
-    (that mapper is not yet connected to the workflow). Consumed today only by Module 1:
-    `workflow.py` (routing on `verdict`, checkpoints) and the synthesize function.
+    (connected through `adapters.make_module4_critic_fn`). Consumed today only by the
+    orchestrator: `workflow.py` (routing, checkpoints) and the synthesize function.
+
+    Three verdicts are kept apart:
+    - `verdict` is the routing verdict (accept / reject / need_more_runs /
+      review_failed) that the workflow acts on.
+    - `module4_verdict` is Module 4's own verdict word, unchanged (e.g.
+      `inconclusive`); `module4_outcome` is Module 4's outcome (e.g. `reviewed`).
+    - The reporting verdict is `module4_verdict` when present, else `verdict`
+      (see `reporting_verdict`).
+    `review_failed` means the review itself could not be done (Module 4
+    `invalid_input` / `internal_error`); it is not a statement about the hypothesis.
 
     Module 5 does not use this class. It currently reads Module 4's own JSON critic
     report through the `module5-handoff-v1` handoff file.
@@ -104,10 +159,17 @@ class CriticReport(BaseModel):
     p_value_operator: PValueOperator = "="
     ci_95: tuple[float, float] | None = None
     effect_size: float | None = None
-    verdict: Literal["accept", "reject", "need_more_runs"]
+    verdict: Literal["accept", "reject", "need_more_runs", "review_failed"]
     explanation: str = Field(..., min_length=1)
     primary_target: str | None = None
     results: list[CriticEntryResult] = Field(default_factory=list)
+    module4_verdict: str | None = None
+    module4_outcome: str | None = None
+
+    @property
+    def reporting_verdict(self) -> str:
+        """Verdict to show people: Module 4's own word when known, else the routing one."""
+        return self.module4_verdict or self.verdict
 
     @field_validator("ci_95")
     @classmethod

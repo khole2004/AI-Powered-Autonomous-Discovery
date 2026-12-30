@@ -11,8 +11,17 @@ from typing import Any
 
 import pytest
 
-from orchestrator.adapters import default_mock_critic, map_module4_report_to_critic_report
-from orchestrator.contracts import CriticReport, ExecutionResult, Hypothesis
+from orchestrator.adapters import (
+    code_job_to_module3_input,
+    default_mock_critic,
+    default_mock_synthesize,
+    execution_result_from_module3,
+    execution_result_to_module3_dict,
+    make_module4_critic_fn,
+    map_module4_report_to_critic_report,
+    metric_values,
+)
+from orchestrator.contracts import CodeJob, CriticReport, ExecutionResult, Hypothesis
 
 MODULE4_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "module4"
 
@@ -196,15 +205,21 @@ def test_real_module3_job_reviewed_by_module4() -> None:
 
 @pytest.mark.parametrize(
     ("fixture", "expected"),
-    [("module4_failed_run", "need_more_runs"), ("module4_invalid_input", "reject")],
+    [("module4_failed_run", "need_more_runs"), ("module4_invalid_input", "review_failed")],
 )
-def test_not_reviewed_outcomes_keep_current_mapping(fixture: str, expected: str) -> None:
-    """Current behaviour, unchanged here (invalid_input -> reject is an open team question)."""
+def test_not_reviewed_outcomes_mapping(fixture: str, expected: str) -> None:
+    """experiment_failed -> need_more_runs (bounded retry); invalid_input -> review_failed.
+
+    Decision D3 (2026-12-30): a review that could not be done is not a rejection of the
+    hypothesis, so invalid_input / internal_error no longer map to "reject".
+    """
     output = _module4(fixture)
     report = map_module4_report_to_critic_report(output, job_id="j-x")
     assert report.verdict == expected
     assert report.explanation == output["message"]
     assert report.results == []
+    assert report.module4_outcome == output["outcome"]
+    assert report.module4_verdict is None
 
 
 def test_mapper_does_not_modify_module4_output() -> None:
@@ -253,3 +268,154 @@ def test_fallback_critic_verdicts() -> None:
         },
     )
     assert default_mock_critic(no_effect, hyp).verdict == "reject"
+
+
+# --- Module 3 -> Module 4 integration (real j-005, 2026-12-15 revision) ---
+
+MODULE3_J005 = (
+    Path(__file__).resolve().parent / "fixtures" / "module3" / "j005_rev2_execution_result.json"
+)
+
+
+def _j005_raw() -> dict[str, Any]:
+    return json.loads(MODULE3_J005.read_text(encoding="utf-8"))
+
+
+def _hyp() -> Hypothesis:
+    return Hypothesis(
+        hypothesis_id="h-005",
+        statement="Model accuracy is stable across seeds.",
+        rationale="Seeds should not change results much.",
+        supporting_chunks=["c1"],
+        experiment_plan="Train with three seeds.",
+    )
+
+
+def test_metric_values_reads_lists_and_skips_module3_structures() -> None:
+    result = execution_result_from_module3(MODULE3_J005)
+    assert metric_values(result, "accuracy") == [0.9, 0.9666666666666667, 0.9666666666666667]
+    assert metric_values(result, "summary") == []
+    assert metric_values(result, "runs") == []
+    assert metric_values(result, "total_runs") == []
+    assert metric_values(result, "missing") == []
+    odd = ExecutionResult(
+        job_id="j", status="success", exit_code=0, duration_s=1,
+        metrics={"a": [1, True], "b": [1.0, float("nan")], "c": [1, 2.5]},
+    )
+    assert metric_values(odd, "a") == [] and metric_values(odd, "b") == []
+    assert metric_values(odd, "c") == [1.0, 2.5]
+
+
+def test_execution_result_module3_round_trip_from_path_and_dict() -> None:
+    raw = _j005_raw()
+    from_path = execution_result_from_module3(MODULE3_J005)
+    from_str = execution_result_from_module3(str(MODULE3_J005))
+    from_dict = execution_result_from_module3(raw)
+    for result in (from_path, from_str, from_dict):
+        assert execution_result_to_module3_dict(result) == raw
+
+
+def test_to_module3_dict_adds_no_defaults() -> None:
+    result = ExecutionResult(job_id="j", status="success", exit_code=0, duration_s=1.0)
+    assert execution_result_to_module3_dict(result) == {
+        "job_id": "j", "status": "success", "exit_code": 0, "duration_s": 1.0,
+    }
+
+
+def test_code_job_to_module3_input_omits_unknown_paper_id() -> None:
+    job = CodeJob(job_id="j-001-1", hypothesis_id="h-001", code="print(1)")
+    payload = code_job_to_module3_input(job)
+    assert "paper_id" not in payload
+    assert payload["job_id"] == "j-001-1" and payload["hypothesis_id"] == "h-001"
+    with_paper = code_job_to_module3_input(job.model_copy(update={"paper_id": "pubmed:1"}))
+    assert with_paper["paper_id"] == "pubmed:1"
+
+
+def test_real_j005_rev2_keeps_module4_inconclusive_beside_routing_verdict() -> None:
+    output = _module4("module4_module3_j005_rev2")
+    assert (output["outcome"], output["verdict"]) == ("reviewed", "inconclusive")
+    report = map_module4_report_to_critic_report(output, job_id="j-005")
+    assert report.verdict == "need_more_runs"
+    assert report.module4_verdict == "inconclusive"
+    assert report.module4_outcome == "reviewed"
+    assert report.reporting_verdict == "inconclusive"
+    assert report.primary_target == "metric:accuracy"
+    assert [r.verdict for r in report.results] == ["inconclusive"] * 4
+    assert (report.p_value, report.ci_95, report.effect_size) == (None, None, None)
+
+
+def test_incomplete_keeps_need_more_runs_routing() -> None:
+    report = map_module4_report_to_critic_report(
+        _module4("module4_operators_and_levels"), job_id="j-inc"
+    )
+    assert (report.verdict, report.module4_verdict) == ("need_more_runs", "incomplete")
+
+
+def test_internal_error_is_review_failed_not_reject() -> None:
+    output = copy.deepcopy(_module4("module4_invalid_input"))
+    output["outcome"] = "internal_error"
+    output["message"] = "Module 4 crashed while checking."
+    report = map_module4_report_to_critic_report(output, job_id="j-x")
+    assert report.verdict == "review_failed"
+    assert report.module4_outcome == "internal_error"
+    assert report.explanation == "Module 4 crashed while checking."
+
+
+def test_unrecognised_module4_verdict_is_kept_and_noted() -> None:
+    output = copy.deepcopy(_module4("module4_completed_clean"))
+    output["verdict"] = "brand_new_verdict"
+    report = map_module4_report_to_critic_report(output, job_id="j-new")
+    assert report.verdict == "need_more_runs"
+    assert report.module4_verdict == "brand_new_verdict"
+    assert "Unrecognised Module 4 verdict 'brand_new_verdict'" in report.explanation
+
+
+def test_module4_critic_fn_sends_original_module3_structure() -> None:
+    received: list[dict[str, Any]] = []
+    m4_output = _module4("module4_module3_j005_rev2")
+
+    def fake_review(data: dict[str, Any]) -> dict[str, Any]:
+        received.append(copy.deepcopy(data))
+        return m4_output
+
+    critic = make_module4_critic_fn(fake_review)
+    report = critic(execution_result_from_module3(MODULE3_J005), _hyp())
+    assert received == [_j005_raw()]
+    assert report.job_id == "j-005"
+    assert (report.verdict, report.module4_verdict) == ("need_more_runs", "inconclusive")
+
+
+def test_module4_critic_fn_turns_crash_or_bad_output_into_review_failed() -> None:
+    result = execution_result_from_module3(MODULE3_J005)
+
+    def boom(_data: dict[str, Any]) -> dict[str, Any]:
+        raise RuntimeError("disk full")
+
+    crashed = make_module4_critic_fn(boom)(result, _hyp())
+    assert crashed.verdict == "review_failed"
+    assert crashed.module4_outcome == "internal_error"
+    assert "RuntimeError: disk full" in crashed.explanation
+
+    bad = make_module4_critic_fn(lambda _d: None)(result, _hyp())  # type: ignore[arg-type,return-value]
+    assert bad.verdict == "review_failed"
+    assert "NoneType" in bad.explanation
+
+
+def test_mock_critic_does_not_crash_on_module3_output() -> None:
+    report = default_mock_critic(execution_result_from_module3(MODULE3_J005), _hyp())
+    assert report.verdict == "need_more_runs"
+    assert report.test == "sample_size_check"
+
+
+def test_synthesis_payload_has_three_verdicts_and_deprecated_alias() -> None:
+    critic = map_module4_report_to_critic_report(
+        _module4("module4_module3_j005_rev2"), job_id="j-005"
+    )
+    result = execution_result_from_module3(MODULE3_J005)
+    payload = default_mock_synthesize(_hyp(), result, critic, ["c1"])
+    assert payload["routing_verdict"] == "need_more_runs"
+    assert payload["verdict"] == payload["routing_verdict"]
+    assert payload["module4_verdict"] == "inconclusive"
+    assert payload["reporting_verdict"] == "inconclusive"
+    assert payload["paper_id"] == "j-005"
+    assert "verdict=inconclusive" in payload["abstract_text"]
