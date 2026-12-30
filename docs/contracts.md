@@ -223,5 +223,5 @@ A grounding report has `status`, `issues` (each with `severity`, `code`, `messag
 
 - `partial` is not reviewed until Module 4 supports it (§4).
 - Sending `paper_id` to Module 3 needs confirmation from the Module 3 owner (§3).
-- **Module 5 (separate blocker, owned by Module 5):** on the rev2 j-005 handoff, Module 5's `generate_synthesis` / `evaluate_research` (branch `feature/synthesis-dashboard`, commit `612f6d7`) still report verdict `pending` instead of Module 4's `inconclusive`. This is not changed here.
+- **Module 5 (owned by Module 5):** the `pending` verdict issue is fixed on branch `integration/module3-module5` at commit `68b54a9`: on the rev2 j-005 handoff, Module 5's `generate_synthesis` / `evaluate_research` keep Module 4's `inconclusive`. It remains on branch `feature/synthesis-dashboard` at commit `612f6d7`, which still reports `pending`. This is not changed here.
 - Verified against real data: Module 3 j-005 (`tests/fixtures/module3/`) reviewed by Module 4 commit `fa44ebc` (`tests/fixtures/module4/module4_module3_j005_rev2.json`), in `tests/test_workflow.py::test_real_j005_inconclusive_goes_to_synthesis_without_rerun`.
