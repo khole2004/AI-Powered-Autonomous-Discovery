@@ -61,12 +61,19 @@ All cross-module data flows MUST conform to the Pydantic models defined in `src/
   "hypothesis_id": "h-001",
   "code": "import numpy as np ...",
   "timeout_s": 120,
-  "requirements": ["scikit-learn"]
+  "requirements": ["scikit-learn"],
+  "paper_id": "pubmed:39120411"
 }
 ```
 
 **Module 3 interface signature:**
 `run_code(job: CodeJob) -> ExecutionResult` (or `run_code(code: str, timeout_s: int = 120)` wrapped into `ExecutionResult`).
+
+- `paper_id` (optional, default `null`): traceability only. The Code Executor sets it to the `paper_id` of the hypothesis's **first supporting chunk** (looked up in `retrieved_chunks`); when that chunk is not found it stays `null`.
+- `adapters.code_job_to_module3_input(job)` gives the dict for Module 3's `run_job.py`, with `paper_id` **left out** when it is `null`. Module 3 then uses its own default (`paper_id = job_id`).
+- Module 3 (`run_job.py`, commit `9861532`) reads `job_id`, `paper_id`, `hypothesis_id`, `timeout_s`, `code` (and `job_type`, `seeds`), ignores other keys, and echoes `paper_id` / `hypothesis_id` back. `paper_id` is only used in its logs, never in file paths.
+- After the run, ids echoed back by Module 3 are compared with the job's (`job_id`, `hypothesis_id`, and `paper_id` when one was sent). A mismatch is appended to `errors`; it does not stop the run.
+- **Open item:** sending `paper_id` still needs confirmation from the Module 3 owner.
 
 ---
 
@@ -89,9 +96,14 @@ All cross-module data flows MUST conform to the Pydantic models defined in `src/
 }
 ```
 
-- `status`: `"success" | "error" | "timeout"`
+- `status`: `"success" | "partial" | "error" | "timeout"`
 - `attempts`: number of self-debug attempts used inside Module 3.
-- `metrics`: dictionary of named numeric lists (values across multiple seeds/runs) for Module 4 statistical tests.
+- `metrics`: a dictionary. Named numeric lists (values across seeds/runs) sit beside Module 3's own structures (`summary`, `runs`, `comparison_metadata`, `total_runs`, `successful_runs`, `sample_sizes`, `hypothesis_id`, `resource_usage`), so values are `Any`, not only `list[float]`. Read one metric with `adapters.metric_values(result, "accuracy")`: it returns the list only if every item is a finite number (not a bool), else `[]`.
+- Optional fields from Module 3's real output: `paper_id`, `hypothesis_id`, `total_reward`, `resource_usage` (`peak_memory_bytes` int >= 0, `peak_cpu_percent` number >= 0 and not capped at 100, `resource_monitoring_available` bool; unknown keys kept) and `history` (one record per run).
+- **Unknown fields are kept** (`extra="allow"`), never silently dropped.
+- **Round trip:** `adapters.execution_result_from_module3(dict_or_path)` reads Module 3's file unchanged. `adapters.execution_result_to_module3_dict(result)` gives it back using only the fields that were actually given (`exclude_unset`), so no defaults such as an empty `history` are added. This matters because Module 4 rejects run lists that disagree. The Code Executor stores the result in the state in this form.
+- **`partial` is not reviewable yet:** Module 4's `STATUS_MAP` has no `partial` (it would answer `invalid_input`). The workflow treats `partial` like a failed run (bounded code retry) and records a note in `errors`. This stays until Module 4 explicitly supports it.
+- Real example: `tests/fixtures/module3/j005_rev2_execution_result.json` (Module 3 job j-005, 2026-12-15 revision, byte-identical to commit `9861532`).
 
 ---
 
@@ -108,6 +120,8 @@ All cross-module data flows MUST conform to the Pydantic models defined in `src/
   "verdict": "reject",
   "explanation": "Problems were found in 2 of 5 result(s): f1_score, model_b_vs_baseline. Primary result: comparison:model_b_vs_baseline (Module 4 verdict: issues_found); 5 result(s) reviewed, 3 comparison(s).",
   "primary_target": "comparison:model_b_vs_baseline",
+  "module4_verdict": "issues_found",
+  "module4_outcome": "reviewed",
   "results": [
     {"target": "metric:accuracy", "kind": "metric", "ci_lower": 0.87, "ci_upper": 0.95, "ci_level": 0.95, "verdict": "no_issues_detected", "...": "..."},
     {"target": "comparison:ablation_chi2", "kind": "comparison", "test": "chi2", "p_value": 9.7e-05, "p_value_operator": "=", "p_value_source": "recomputed", "reported_p_value": 0.001, "reported_p_value_operator": "<", "verdict": "no_issues_detected", "...": "..."}
@@ -115,13 +129,30 @@ All cross-module data flows MUST conform to the Pydantic models defined in `src/
 }
 ```
 
-- **Consumers:** only Module 1 today, in `workflow.py` (routing on `verdict`, checkpoints) and the synthesize function. **Module 5 does not consume this class:** it currently reads Module 4's own JSON critic report through the `module5-handoff-v1` handoff file.
-- `verdict`: `"accept" | "reject" | "need_more_runs"`
+- **Consumers:** only the orchestrator today, in `workflow.py` (routing, checkpoints) and the synthesize function. **Module 5 does not consume this class:** it currently reads Module 4's own JSON critic report through the `module5-handoff-v1` handoff file.
+- **Three verdicts, kept apart:**
+  - `verdict` is the **routing verdict** the workflow acts on: `"accept" | "reject" | "need_more_runs" | "review_failed"`.
+  - `module4_verdict` (optional) is **Module 4's own verdict word, unchanged** (for example `inconclusive`). `module4_outcome` (optional) is Module 4's outcome (`reviewed`, `experiment_failed`, `invalid_input`, `internal_error`).
+  - The **reporting verdict** is `module4_verdict` when present, else `verdict` (property `CriticReport.reporting_verdict`). Show this one to people.
+- `review_failed` means the review itself could not be done. It says nothing about the hypothesis (see §8).
 - `p_value_operator` (optional, default `"="`): `"=" | "<" | "<=" | ">" | ">="`. A p-value reported only as a bound (for example `p < 0.001`) keeps its operator.
 - `ci_95`: filled only when the interval's reported level is exactly 0.95. Module 4 attaches intervals only to metric entries, never to comparisons.
 - `primary_target` (optional): the Module 4 entry that the top-level `test`, `p_value`, `ci_95` and `effect_size` describe. Comparisons are preferred over metrics; among them, the first whose verdict equals Module 4's overall verdict, else the first.
 - `results` (optional, default `[]`): every Module 4 entry, copied without calculation (`CriticEntryResult`: interval with its own level, recomputed and reported p-values with operators, effect size, Module 4 verdict).
-- **Adapter note for Module 4 (`module4-critic-report-v0`):** Module 4's provisional schema emits `no_issues_detected`, `issues_found`, `concerns`, `incomplete`, or `inconclusive`. `map_module4_report_to_critic_report` in `src/orchestrator/adapters.py` maps those onto `accept` / `reject` / `need_more_runs`. The mapper is not yet connected to the workflow (`default_mock_critic` is still used).
+- **Adapter note for Module 4 (`module4-critic-report-v0`):** `map_module4_report_to_critic_report` in `src/orchestrator/adapters.py` is the only mapping table:
+
+  | Module 4 | Routing `verdict` | `module4_verdict` |
+  | --- | --- | --- |
+  | reviewed / `no_issues_detected` | `accept` | `no_issues_detected` |
+  | reviewed / `issues_found` | `reject` | `issues_found` |
+  | reviewed / `concerns` | `need_more_runs` | `concerns` |
+  | reviewed / `incomplete` | `need_more_runs` | `incomplete` |
+  | reviewed / `inconclusive` | `need_more_runs` | `inconclusive` |
+  | reviewed / any other word | `need_more_runs`, with "Unrecognised Module 4 verdict" in `explanation` | that word, unchanged |
+  | `experiment_failed` | `need_more_runs` | `null` |
+  | `invalid_input` / `internal_error` | `review_failed` (was `reject` before 2026-12-30) | `null` |
+
+- **Connecting Module 4:** `adapters.make_module4_critic_fn(review)` builds a critic function from Module 4's review callable, for example `make_module4_critic_fn(lambda data: CriticAgent().review(data, metrics=metrics_json))`, and passes it as `OrchestratorWorkflow(critic_fn=...)`. Module 4 is passed in, not imported. It is sent the original Module 3 structure (`execution_result_to_module3_dict`). If `review` raises, or returns something that is not a dict, the report is `review_failed` with the error text. The default critic is still `default_mock_critic`, and there is no CLI flag for Module 4 yet.
 
 ---
 
@@ -170,3 +201,27 @@ A grounding report has `status`, `issues` (each with `severity`, `code`, `messag
 
 - Literature summary: the errors are recorded in `literature_grounding` and appended to `errors`; the run continues.
 - Hypothesis: the Hypothesis Generator raises `GroundingValidationError` (a `ValueError` with `.report` and `.summary`). There are no automatic retries. The CLI prints a JSON error with `stage: "hypothesis_grounding"`, the citation errors and a `resume` command, and exits with code 1.
+
+---
+
+## 8. Module 3 -> Module 4 -> synthesis integration sequence
+
+1. **Code Executor** builds a `CodeJob` (with `paper_id` from the first supporting chunk when known) and calls `run_code_fn(job)`. A real Module 3 bridge sends `code_job_to_module3_input(job)`.
+2. The returned result is validated as `ExecutionResult`, kept with every field (`resource_usage`, `history`, unknown fields), and stored as `execution_result_to_module3_dict(result)`. Echoed ids are cross-checked (mismatches go to `errors`).
+3. **Only `status == "success"` goes to the critic.** `error`, `timeout` and `partial` use the bounded code retry (`max_code_retries`), then a new hypothesis, then stop at `max_iterations`.
+4. **Critic:** `critic_fn(result, hypothesis)`. With Module 4 this is `make_module4_critic_fn(...)`, which sends the original Module 3 structure and maps the answer (§5).
+5. **Routing after the critic** (`workflow.next_step_after_critic`, the one rule used by both the node and the graph), in this order:
+   1. `review_failed` -> **stop**: status `critic_review_failed`, the Module 4 message appended to `errors`, `current_step` left at `critic_review`. Nothing is retried automatically. After fixing the cause, `resume` runs **only the critic review** again (no new experiment). The CLI prints the error and a `resume` command, and exits with code 1.
+   2. `accept` -> synthesis.
+   3. `module4_verdict` in `REPORT_WITHOUT_RERUN` (only `inconclusive`) -> synthesis, without repeating the experiment. The run ends `completed`; the abstract reports `inconclusive`.
+   4. Iteration limit reached -> stop (`max_iterations_reached`).
+   5. `need_more_runs` with code retries left -> run the code again (this includes `incomplete` and `concerns`).
+   6. Otherwise -> new hypothesis.
+6. **Synthesis** output (`final_abstract`) has `routing_verdict`, `module4_verdict`, `reporting_verdict` (used in `abstract_text`), `verdict` (**deprecated** alias of `routing_verdict`, kept for existing readers), `paper_id` (from the result), and `evidence_paper_ids` (paper ids of the hypothesis's supporting chunks, looked up in `retrieved_chunks`, first-seen order; added by the workflow).
+
+**Known limitations and open items**
+
+- `partial` is not reviewed until Module 4 supports it (§4).
+- Sending `paper_id` to Module 3 needs confirmation from the Module 3 owner (§3).
+- **Module 5 (separate blocker, owned by Module 5):** on the rev2 j-005 handoff, Module 5's `generate_synthesis` / `evaluate_research` (branch `feature/synthesis-dashboard`, commit `612f6d7`) still report verdict `pending` instead of Module 4's `inconclusive`. This is not changed here.
+- Verified against real data: Module 3 j-005 (`tests/fixtures/module3/`) reviewed by Module 4 commit `fa44ebc` (`tests/fixtures/module4/module4_module3_j005_rev2.json`), in `tests/test_workflow.py::test_real_j005_inconclusive_goes_to_synthesis_without_rerun`.

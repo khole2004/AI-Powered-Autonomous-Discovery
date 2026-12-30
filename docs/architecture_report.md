@@ -24,10 +24,20 @@ Topic
   ▼                                                    │
 [Statistical Critic] ──(verdict == "need_more_runs")───┼──► [Code Executor Agent]
   │  CriticReport (Module 4 / Adapter)                 │
-  │ (verdict == "accept")                              │
-  ▼                                                    │
+  │ (verdict == "accept", or Module 4 verdict          │
+  │  "inconclusive": reported without a rerun)         │
+  │ (verdict == "review_failed") ──► STOP: critic_review_failed
+  ▼                                    (resume retries only the critic)
 [Synthesis Module] ──► LaTeX Abstract + Dashboard (Module 5)
 ```
+
+Only `status == "success"` reaches the critic; `error`, `timeout` and `partial`
+use the bounded code retry. After the critic, one function
+(`workflow.next_step_after_critic`) decides, in this order: `review_failed` -> stop
+(no automatic retry); `accept` -> synthesis; Module 4 verdict `inconclusive` ->
+synthesis; iteration limit -> stop; `need_more_runs` with retries left -> code
+again; otherwise -> new hypothesis. The routing verdict, Module 4's own verdict and
+the reporting verdict are kept apart (see `docs/contracts.md` §5 and §8).
 
 ## 2. Agent Roles & Responsibilities (Module 1)
 
@@ -45,7 +55,7 @@ Topic
 1. **LangGraph Explicit State Machine over Unbounded Chat:** Explicit graph edges guarantee deterministic routing between Literature Review, Hypothesis Generation, Code Execution, Critic Verification, and Synthesis, preventing aimless agent chatter.
 2. **Strict Contract Boundary (`docs/contracts.md`):** Every cross-module payload (`RetrievedChunk`, `Hypothesis`, `CodeJob`, `ExecutionResult`, `CriticReport`, `LogEvent`) is validated via Pydantic v2 before crossing module boundaries.
 3. **Hard Loop & Cost Guardrails:** `max_iterations`, `max_code_retries`, and `step_timeout_s` in `.env` prevent infinite retry loops and runaway API spend.
-4. **Module 4 Compatibility Adapter:** `src/orchestrator/adapters.py` normalizes Module 4's provisional `module4-critic-report-v0` verdicts (`no_issues_detected`, `issues_found`, `inconclusive`, `incomplete`) into the canonical `accept` / `reject` / `need_more_runs` verdicts without breaking Module 4's independent test suite.
+4. **Module 4 Compatibility Adapter:** `src/orchestrator/adapters.py` maps Module 4's provisional `module4-critic-report-v0` verdicts (`no_issues_detected`, `issues_found`, `concerns`, `incomplete`, `inconclusive`) onto the routing verdicts `accept` / `reject` / `need_more_runs`, and Module 4's `invalid_input` / `internal_error` onto `review_failed`, while keeping Module 4's own verdict word unchanged in `module4_verdict`. `make_module4_critic_fn` connects Module 4 by dependency injection (it is not imported), sending Module 3's original result structure. Module 4's own test suite is not affected.
 5. **Deterministic Offline Mock Mode (`LLM_PROVIDER=mock`):** Full end-to-end orchestration, retry paths, critic routing, checkpoint resume, and `LogEvent` generation run offline without external API keys or Docker dependencies during development and CI.
 
 ## 4. Known Limitations (Module 1 Scope)
@@ -97,7 +107,7 @@ Branch: `feature/ingestion-vectordb`.
 - **Rebuild cost:** the in-memory index is rebuilt at each start; fine for hundreds of papers, slow for very large databases until Task 12.
 - **Grounding is not fact checking:** the checks confirm that cited ids exist and share words with the claim. They do not verify that a claim is true or that the source supports it.
 - **Memory:** the rolling memory manager (`src/memory`) is not implemented.
-- **Module 3 / Module 4 wiring:** not part of Module 2; their adapters are unchanged.
+- **Module 3 / Module 4 wiring:** the orchestrator accepts Module 3's real `execution_result.json` unchanged and can call Module 4 through `make_module4_critic_fn`; the default critic is still the mock and there is no CLI flag for Module 4 yet. `partial` results are not reviewed until Module 4 supports them, and sending `paper_id` to Module 3 awaits the Module 3 owner's confirmation. Module 5 still reports `pending` instead of `inconclusive` on the rev2 j-005 handoff (a Module 5-owned item).
 
 ## 6. Module 3: Secure Code Sandbox & RL Self-Debugging *(To be merged from Module 3)*
 

@@ -65,6 +65,14 @@ An autonomous multi-agent scientific discovery system built with **LangGraph**, 
      the citations are valid ids with some word overlap; it does **not** mean the claims are true.
    - If the database is missing or empty, or a hypothesis cites an unknown chunk id, the CLI prints
      a JSON error and exits with code 1. See [`docs/contracts.md`](docs/contracts.md) §7.
+   - **Verdicts in the summary:** `routing_verdict` is what the workflow acted on
+     (`accept` / `reject` / `need_more_runs` / `review_failed`), `module4_verdict` is Module 4's
+     own word when Module 4 reviewed the run (for example `inconclusive`), and
+     `reporting_verdict` is the one to show (Module 4's word when present). `critic_verdict`
+     is kept and equals `routing_verdict`. A Module 4 `inconclusive` goes to synthesis without
+     repeating the experiment. If the review itself fails (`review_failed`), the run stops with
+     status `critic_review_failed`, prints the error and a `resume` command, and exits with
+     code 1; resuming retries only the critic review. See [`docs/contracts.md`](docs/contracts.md) §8.
 
 5. **Run linter and tests:**
    ```bash
