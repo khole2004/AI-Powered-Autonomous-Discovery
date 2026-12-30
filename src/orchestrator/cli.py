@@ -146,12 +146,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 1
 
+    critic = state.get("critic_report") or {}
     summary = {
         "run_id": state.get("run_id"),
         "status": state.get("status"),
         "iteration": state.get("iteration"),
         "hypothesis": (state.get("hypothesis") or {}).get("statement"),
-        "critic_verdict": (state.get("critic_report") or {}).get("verdict"),
+        "critic_verdict": critic.get("verdict"),  # same as routing_verdict (kept for readers)
+        "routing_verdict": critic.get("verdict"),
+        "module4_verdict": critic.get("module4_verdict"),
+        "reporting_verdict": critic.get("module4_verdict") or critic.get("verdict"),
         "abstract_text": (state.get("final_abstract") or {}).get("abstract_text"),
         "log_file": str(config.log_dir / f"run_{state.get('run_id')}.jsonl"),
         "retriever": workflow.retriever_info,
@@ -161,6 +165,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             "note": "Citation validity and word overlap only; not a check of factual truth.",
         },
     }
+    if state.get("status") == "critic_review_failed":
+        summary["error"] = (state.get("errors") or [None])[-1]
+        summary["resume"] = _resume_command(run_id, args)
     _print(summary)
     return 0 if state.get("status") == "completed" else 1
 

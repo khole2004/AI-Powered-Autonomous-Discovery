@@ -28,6 +28,55 @@ from orchestrator.llm_client import LLMClient
 from orchestrator.logger import RunLogger
 from orchestrator.state import PipelineState, create_initial_state
 
+# Module 4 verdicts that are reported as they are, without repeating the experiment:
+# the review is finished and rerunning would not change what it says. Only
+# "inconclusive"; "incomplete" keeps the bounded code retry.
+REPORT_WITHOUT_RERUN = frozenset({"inconclusive"})
+
+
+def next_step_after_critic(report: dict[str, Any], state: PipelineState) -> str:
+    """The one routing rule after the critic, used by the node and the graph edge.
+
+    In order: review_failed -> finalize_review_failed (stop, no automatic retry);
+    accept -> synthesis; Module 4 verdict in REPORT_WITHOUT_RERUN -> synthesis;
+    iteration limit reached -> finalize_failure; need_more_runs with code retries
+    left -> code_execution; otherwise -> hypothesis_generation.
+    """
+    verdict = report.get("verdict")
+    if verdict == "review_failed":
+        return "finalize_review_failed"
+    if verdict == "accept":
+        return "synthesis"
+    if report.get("module4_verdict") in REPORT_WITHOUT_RERUN:
+        return "synthesis"
+
+    iteration = int(state.get("iteration", 0))
+    max_iterations = int(state.get("max_iterations", 5))
+    if iteration >= max_iterations:
+        return "finalize_failure"
+
+    if verdict == "need_more_runs":
+        retries = int(state.get("code_retries", 0))
+        max_retries = int(state.get("max_code_retries", 3))
+        if retries < max_retries:
+            return "code_execution"
+    return "hypothesis_generation"
+
+
+def _evidence_paper_ids(state: PipelineState, chunk_ids: list[str]) -> list[str]:
+    """Paper ids of the cited chunks, looked up in retrieved_chunks (first-seen order)."""
+    by_chunk = {
+        c.get("chunk_id"): c.get("paper_id")
+        for c in state.get("retrieved_chunks") or []
+        if isinstance(c, dict)
+    }
+    paper_ids: list[str] = []
+    for chunk_id in chunk_ids:
+        paper_id = by_chunk.get(chunk_id)
+        if paper_id and paper_id not in paper_ids:
+            paper_ids.append(paper_id)
+    return paper_ids
+
 
 class OrchestratorWorkflow:
     """Stateful LangGraph pipeline connecting Literature, Hypothesis, Sandbox, and Critic."""
@@ -144,9 +193,16 @@ class OrchestratorWorkflow:
             duration_s=duration,
         )
 
-        next_step = "synthesis" if report.verdict == "accept" else "hypothesis_generation"
-        if report.verdict == "need_more_runs":
-            next_step = "code_execution"
+        route = next_step_after_critic(report.model_dump(), state)
+        if route == "finalize_review_failed":
+            next_step = "critic_review"  # resume retries only the critic review
+        elif route == "finalize_failure":
+            # As before: the step that would come next; finalize_failure then stops.
+            next_step = (
+                "code_execution" if report.verdict == "need_more_runs" else "hypothesis_generation"
+            )
+        else:
+            next_step = route
 
         merged = dict(state)
         merged.update(
@@ -157,6 +213,8 @@ class OrchestratorWorkflow:
                 "current_step": next_step,
             }
         )
+        if merged.get("status") == "critic_review_failed":
+            merged["status"] = "running"  # a resumed review went through
         return self._persist(PipelineState(**merged))
 
     def _node_synthesis(self, state: PipelineState) -> PipelineState:
@@ -167,13 +225,19 @@ class OrchestratorWorkflow:
         critic = CriticReport.model_validate(state["critic_report"])
         citations = list(state.get("citations") or [])
 
-        abstract = self.synthesize_fn(hyp, exec_res, critic, citations)
+        abstract = dict(self.synthesize_fn(hyp, exec_res, critic, citations))
+        abstract.setdefault(
+            "evidence_paper_ids", _evidence_paper_ids(state, list(hyp.supporting_chunks))
+        )
         duration = time.perf_counter() - start
         event = logger.log(
             agent="synthesis",
             action="generate_abstract",
             parent_id=state.get("last_event_id"),
-            input_summary=f"hyp={hyp.hypothesis_id}, verdict={critic.verdict}",
+            input_summary=(
+                f"hyp={hyp.hypothesis_id}, verdict={critic.verdict}, "
+                f"reporting_verdict={critic.reporting_verdict}"
+            ),
             output_summary=str(abstract.get("abstract_text", "synthesized"))[:200],
             citations=citations,
             duration_s=duration,
@@ -218,6 +282,37 @@ class OrchestratorWorkflow:
         )
         return self._persist(PipelineState(**merged))
 
+    def _node_finalize_review_failed(self, state: PipelineState) -> PipelineState:
+        """Stop safely when the critic review itself failed (Module 4 invalid_input /
+        internal_error). The error is kept and current_step stays "critic_review", so
+        resume retries only the review once the cause is fixed. No automatic retry."""
+        logger = self._logger_for(state)
+        report = state.get("critic_report") or {}
+        reason = (
+            f"Critic review failed (Module 4 outcome={report.get('module4_outcome')}): "
+            f"{report.get('explanation')} Fix the cause, then resume to retry only the "
+            "critic review."
+        )
+        errors = list(state.get("errors") or [])
+        errors.append(reason)
+        event = logger.log(
+            agent="orchestrator",
+            action="finalize_review_failed",
+            parent_id=state.get("last_event_id"),
+            input_summary=f"job_id={report.get('job_id')}",
+            output_summary=reason[:200],
+        )
+        merged = dict(state)
+        merged.update(
+            {
+                "status": "critic_review_failed",
+                "current_step": "critic_review",
+                "errors": errors,
+                "last_event_id": event.event_id,
+            }
+        )
+        return self._persist(PipelineState(**merged))
+
     @staticmethod
     def _route_entry(state: PipelineState) -> str:
         step = state.get("current_step", "literature_review")
@@ -233,6 +328,8 @@ class OrchestratorWorkflow:
     @staticmethod
     def _route_after_code(state: PipelineState) -> str:
         exec_res = state.get("execution_result") or {}
+        # Only "success" is reviewed. "partial" is retried like a failure until
+        # Module 4 supports it (its STATUS_MAP has no "partial").
         if exec_res.get("status") == "success":
             return "critic_review"
         retries = int(state.get("code_retries", 0))
@@ -247,22 +344,7 @@ class OrchestratorWorkflow:
 
     @staticmethod
     def _route_after_critic(state: PipelineState) -> str:
-        critic = state.get("critic_report") or {}
-        verdict = critic.get("verdict")
-        if verdict == "accept":
-            return "synthesis"
-
-        iteration = int(state.get("iteration", 0))
-        max_iterations = int(state.get("max_iterations", 5))
-        if iteration >= max_iterations:
-            return "finalize_failure"
-
-        if verdict == "need_more_runs":
-            retries = int(state.get("code_retries", 0))
-            max_retries = int(state.get("max_code_retries", 3))
-            if retries < max_retries:
-                return "code_execution"
-        return "hypothesis_generation"
+        return next_step_after_critic(state.get("critic_report") or {}, state)
 
     def _compile_graph(self) -> Any:
         graph = StateGraph(PipelineState)
@@ -272,6 +354,7 @@ class OrchestratorWorkflow:
         graph.add_node("critic_review", self._node_critic)
         graph.add_node("synthesis", self._node_synthesis)
         graph.add_node("finalize_failure", self._node_finalize_failure)
+        graph.add_node("finalize_review_failed", self._node_finalize_review_failed)
 
         graph.add_conditional_edges(
             START,
@@ -304,10 +387,12 @@ class OrchestratorWorkflow:
                 "code_execution": "code_execution",
                 "hypothesis_generation": "hypothesis_generation",
                 "finalize_failure": "finalize_failure",
+                "finalize_review_failed": "finalize_review_failed",
             },
         )
         graph.add_edge("synthesis", END)
         graph.add_edge("finalize_failure", END)
+        graph.add_edge("finalize_review_failed", END)
         return graph.compile()
 
     def _recursion_limit(self) -> int:

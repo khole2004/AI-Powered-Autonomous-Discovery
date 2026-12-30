@@ -2,12 +2,44 @@
 
 from typing import Any
 
-from orchestrator.adapters import SandboxRunnerFn, default_mock_run_code
+from orchestrator.adapters import (
+    SandboxRunnerFn,
+    default_mock_run_code,
+    execution_result_to_module3_dict,
+)
 from orchestrator.agents.base_agent import BaseAgent
 from orchestrator.config import OrchestratorConfig
 from orchestrator.contracts import CodeJob, ExecutionResult, Hypothesis
 from orchestrator.llm_client import LLMClient
 from orchestrator.state import PipelineState
+
+
+def _first_supporting_paper_id(state: PipelineState, hypothesis: Hypothesis) -> str | None:
+    """paper_id of the hypothesis's first supporting chunk, from retrieved_chunks; else None."""
+    first = hypothesis.supporting_chunks[0]
+    for chunk in state.get("retrieved_chunks") or []:
+        if isinstance(chunk, dict) and chunk.get("chunk_id") == first:
+            paper_id = chunk.get("paper_id")
+            return paper_id if isinstance(paper_id, str) and paper_id else None
+    return None
+
+
+def _id_mismatches(job: CodeJob, result: ExecutionResult) -> list[str]:
+    """Ids Module 3 echoed back that differ from the job's (missing ids are not errors).
+
+    paper_id is only checked when the job sent one: otherwise Module 3 uses job_id.
+    """
+    pairs = [
+        ("job_id", job.job_id, result.job_id),
+        ("hypothesis_id", job.hypothesis_id, result.hypothesis_id),
+    ]
+    if job.paper_id is not None:
+        pairs.append(("paper_id", job.paper_id, result.paper_id))
+    return [
+        f"{job.job_id}: returned {name}={got!r} does not match sent {name}={sent!r}"
+        for name, sent, got in pairs
+        if got is not None and got != sent
+    ]
 
 
 class CodeExecutorAgent(BaseAgent):
@@ -72,17 +104,24 @@ class CodeExecutorAgent(BaseAgent):
             code=llm_resp.text,
             timeout_s=self.config.code_timeout_s,
             requirements=["numpy", "scikit-learn"],
+            paper_id=_first_supporting_paper_id(state, hypothesis),
         )
         exec_result = ExecutionResult.model_validate(self.run_code_fn(job))
 
         errors = list(state.get("errors") or [])
         if exec_result.status != "success" and exec_result.stderr:
             errors.append(f"{job_id} ({exec_result.status}): {exec_result.stderr}")
+        if exec_result.status == "partial":
+            # Not reviewable yet: Module 4's STATUS_MAP has no "partial", so it is
+            # retried like a failed run.
+            errors.append(f"{job_id} (partial): not sent for review; Module 4 has no 'partial'")
+        errors.extend(_id_mismatches(job, exec_result))
 
         updates = {
             "code_retries": retries,
             "code_job": job.model_dump(),
-            "execution_result": exec_result.model_dump(),
+            # Only the fields Module 3 gave, so nothing is added when it goes to Module 4.
+            "execution_result": execution_result_to_module3_dict(exec_result),
             "errors": errors,
             "current_step": (
                 "critic_review" if exec_result.status == "success" else "code_execution"
